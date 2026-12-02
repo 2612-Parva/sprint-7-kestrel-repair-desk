@@ -392,6 +392,9 @@ function subscribeToDatabase() {
 
 function parseDate(value) {
   if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+  }
   const text = String(value).trim();
   const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00` : text.replace(" ", "T"));
   return Number.isNaN(date.getTime()) ? null : date;
@@ -840,13 +843,14 @@ function renderQueueTable() {
 function renderQueueRow(job) {
   const stage = stageFor(job);
   const age = daysBetween(job.reported, asOfDate());
+  const ageLabel = age === null ? "Not available" : `${age} ${age === 1 ? "day" : "days"}`;
   const action = stage.key === "duplicate" ? "review-duplicate" : stage.key === "approval" ? "owner-brief" : "view-job";
   return `
     <tr>
       <td><strong>#${escapeHtml(job.id)}</strong></td>
       <td class="job-cell"><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</span></td>
       <td class="stage-cell"><span class="badge ${stage.tone}">${stage.label}</span></td>
-      <td><strong>${age ?? "—"}d</strong></td>
+      <td class="age-cell"><strong>${ageLabel}</strong><span>since reported</span></td>
       <td class="next-cell">${escapeHtml(nextActionFor(job))}</td>
       <td><div class="row-actions"><button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">${stage.key === "duplicate" ? "Review" : "Open"}</button></div></td>
     </tr>
@@ -893,20 +897,37 @@ function renderTenantForm() {
         <div class="form-actions"><button class="button" type="submit">Send repair request</button></div>
       </form>
       <aside class="panel channel-card">
-        <p class="eyebrow">Other ways to report</p><h2>The form is not the only route</h2><p style="font-size:.72rem">Kofi said some tenants will still phone or leave voicemail. Those requests are entered once into the same queue.</p>
-        <div class="channel-list">
-          ${channelRow("☎", "Phone", "Kofi enters the call once")}
-          ${channelRow("◉", "Voicemail", "Kofi listens and enters it once")}
-          ${channelRow("@", "Email", "Kept as the source message")}
-          ${channelRow("✓", "Emergency line", "Water coming in, no heat, no power or lockout")}
+        <div class="channel-card-heading">
+          <div class="channel-heading-icon" aria-hidden="true">${channelIcon("routes")}</div>
+          <div><p class="eyebrow">Other ways to report</p><h2>The form is not the only route</h2></div>
         </div>
+        <p class="channel-intro">Tenants can still use the reporting method that works for them. Kofi records each problem once in the same shared queue.</p>
+        <div class="channel-list">
+          ${channelRow("phone", "Phone", "Kofi records the call directly in the queue.")}
+          ${channelRow("voicemail", "Voicemail", "Kofi listens, then adds it to the same queue.")}
+          ${channelRow("email", "Email", "The email is kept as the original source.")}
+          ${channelRow("emergency", "Emergency line", "For water coming in, no heat, no power or lockout.", true)}
+        </div>
+        <div class="channel-note"><span aria-hidden="true">${channelIcon("check")}</span><p>Whichever route is used, the repair appears in one place and does not need to be typed twice.</p></div>
       </aside>
     </div>
   `;
 }
 
-function channelRow(icon, title, copy) {
-  return `<div class="channel-row"><span class="channel-icon">${icon}</span><div><strong>${title}</strong><span>${copy}</span></div></div>`;
+function channelIcon(name) {
+  const icons = {
+    routes: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM7 9v2a2 2 0 0 0 2 2h2m6-4v2a2 2 0 0 1-2 2h-2"/></svg>`,
+    phone: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 3.8 10 8.1 7.7 9.5a14.6 14.6 0 0 0 6.8 6.8l1.4-2.3 4.3 1.8v3a2 2 0 0 1-2 2A15 15 0 0 1 3.2 5.8a2 2 0 0 1 2-2h3Z"/></svg>`,
+    voicemail: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="12" r="3.5"/><circle cx="17.5" cy="12" r="3.5"/><path d="M6.5 15.5h11"/></svg>`,
+    email: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>`,
+    emergency: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.3c0 4.7 3.2 8.1 7.5 9.7 4.3-1.6 7.5-5 7.5-9.7V6L12 3Z"/><path d="M12 8v7m-3.5-3.5h7"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>`,
+  };
+  return icons[name] || icons.routes;
+}
+
+function channelRow(icon, title, copy, urgent = false) {
+  return `<div class="channel-row ${urgent ? "emergency" : ""}"><span class="channel-icon">${channelIcon(icon)}</span><div class="channel-copy"><strong>${title}</strong><span>${copy}</span></div>${urgent ? `<span class="channel-tag">Urgent</span>` : ""}</div>`;
 }
 
 function renderVisits() {
