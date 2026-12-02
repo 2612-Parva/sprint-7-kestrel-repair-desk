@@ -1,0 +1,1641 @@
+const SOURCE_FILE = "kofi-request-sheet.csv";
+const SUPABASE_URL = "https://hzppgiusaxrnnasiwmfy.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lHh--_GW_D9ghuyM-y2AAw_X7UJJv14";
+const database = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+const viewTitles = {
+  overview: "Repair overview",
+  requests: "Repair queue",
+  tenant: "Report a repair",
+  visits: "Visit planning",
+  approvals: "Owner approvals",
+  data: "Data and export",
+};
+
+const state = {
+  activeView: "overview",
+  jobs: [],
+  sourceLabel: "Connecting to shared database…",
+  databaseReady: false,
+  saving: false,
+  search: "",
+  statusFilter: "all",
+  selectedJobId: null,
+  tenantReceipt: null,
+  importPreview: null,
+  scheduleDraft: {
+    date: "2026-12-04",
+    time: "10:00",
+    window: "2 hours",
+    notice: "2026-12-02T09:00",
+  },
+  lastReply: null,
+};
+
+const fallbackJobs = [
+  {
+    id: "90",
+    reported: "2026-11-09 07:42",
+    channel: "email",
+    building: "41 Harlow St",
+    unit: "6",
+    tenant: "Tasha Morrison",
+    what: "leak under my bathroom sink, dripping into the cabinet",
+    type: "plumbing",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Helen Marsh",
+    quote: "",
+    landlordOk: "",
+    visits: "11-13 no one home, left a note",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "",
+  },
+  {
+    id: "100",
+    reported: "2026-11-16 18:05",
+    channel: "voicemail",
+    building: "41 Harlow St",
+    unit: "6",
+    tenant: "Tasha Morrison",
+    what: "calling again about my sink leak, bucket's filling up",
+    type: "plumbing",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Helen Marsh",
+    quote: "",
+    landlordOk: "",
+    visits: "",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "",
+  },
+  {
+    id: "113",
+    reported: "2026-11-23 20:02",
+    channel: "email",
+    building: "41 Harlow St",
+    unit: "6",
+    tenant: "Tasha Morrison",
+    what: "sorry to bother you again, still leaking under the sink",
+    type: "plumbing",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Helen Marsh",
+    quote: "",
+    landlordOk: "",
+    visits: "",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "",
+  },
+  {
+    id: "50",
+    reported: "2026-09-29 10:30",
+    channel: "email",
+    building: "9 Juniper Lane",
+    unit: "3",
+    tenant: "Earl Langille",
+    what: "bathroom fan and wiring",
+    type: "electrical",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Patricia Sampson",
+    quote: "520",
+    landlordOk: "asked 10-02, no reply (chased 10-09, 10-23, 11-13)",
+    visits: "10-01 in, quoted $520",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "waiting on Sampson",
+  },
+  {
+    id: "65",
+    reported: "2026-10-15 22:17",
+    channel: "email",
+    building: "22 Pinehill Dr",
+    unit: "7",
+    tenant: "Alicia Joudrey",
+    what: "two of my heaters don't come on",
+    type: "heat",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Roland Fougere",
+    quote: "380",
+    landlordOk: "asked 10-20, no reply (chased 10-27, 11-10)",
+    visits: "10-19 in, quoted $380",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "waiting on Fougere. Lent a space heater",
+  },
+  {
+    id: "106",
+    reported: "2026-11-19 10:30",
+    channel: "email",
+    building: "22 Pinehill Dr",
+    unit: "4",
+    tenant: "Wendell Simms",
+    what: "fridge not cooling, food going off",
+    type: "appliance",
+    tenantUrgent: "",
+    priority: "normal",
+    landlord: "Roland Fougere",
+    quote: "450",
+    landlordOk: "asked 11-24, no reply",
+    visits: "11-23 in, quoted $450",
+    nextVisit: "",
+    noticeSent: "",
+    done: "",
+    notes: "waiting on Fougere",
+  },
+  {
+    id: "114",
+    reported: "2026-11-25 09:10",
+    channel: "phone",
+    building: "12 Cove St",
+    unit: "5",
+    tenant: "Jordan Kirby",
+    what: "kitchen tap dripping nonstop",
+    type: "plumbing",
+    tenantUrgent: "",
+    priority: "",
+    landlord: "Helen Marsh",
+    quote: "",
+    landlordOk: "",
+    visits: "",
+    nextVisit: "2026-12-04",
+    noticeSent: "",
+    done: "",
+    notes: "",
+  },
+];
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let value = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    const next = text[index + 1];
+    if (character === '"' && inQuotes && next === '"') {
+      value += '"';
+      index += 1;
+    } else if (character === '"') {
+      inQuotes = !inQuotes;
+    } else if (character === "," && !inQuotes) {
+      row.push(value);
+      value = "";
+    } else if ((character === "\n" || character === "\r") && !inQuotes) {
+      if (character === "\r" && next === "\n") index += 1;
+      row.push(value);
+      if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+      row = [];
+      value = "";
+    } else {
+      value += character;
+    }
+  }
+
+  if (value.length || row.length) {
+    row.push(value);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function csvToObjects(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) return { headers: [], records: [] };
+  const headers = rows[0].map((header) => header.trim().toLowerCase());
+  const records = rows.slice(1).map((cells) =>
+    Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ""])),
+  );
+  return { headers, records };
+}
+
+function normalizeJob(row, index = 0) {
+  return {
+    id: String(row.req || row.id || `new-${Date.now()}-${index}`),
+    reported: row.reported || "",
+    channel: row.channel || "",
+    building: row.building || row.address || "",
+    unit: String(row.unit || ""),
+    tenant: row.tenant || "Tenant name not recorded",
+    what: row.what_they_said || row.what || row.issue || "",
+    type: row.type || "other",
+    tenantUrgent: row.tenant_urgent || row.tenant_said_urgent || row.tenantUrgent || "",
+    priority: row.priority || "",
+    landlord: row.landlord || "",
+    quote: row.quote || "",
+    landlordOk: row.landlord_ok || row.landlordOk || "",
+    visits: row.gus_visits || row.visits || "",
+    nextVisit: row.next_visit || row.nextVisit || "",
+    noticeSent: row.notice_sent || row.noticeSent || "",
+    done: row.done || "",
+    notes: row.notes || "",
+    pets: row.pets || "",
+    accessPermission: row.access_permission || row.accessPermission || "",
+    mergedInto: row.merged_into || row.mergedInto || "",
+    sourceReports: Array.isArray(row.source_reports)
+      ? row.source_reports
+      : Array.isArray(row.sourceReports)
+        ? row.sourceReports
+        : [String(row.req || row.id || "")].filter(Boolean),
+    visitTime: row.visit_time || row.visitTime || "",
+    tenantStatus: row.tenant_status || row.tenantStatus || "",
+    duplicateReviewed: Boolean(row.duplicate_reviewed ?? row.duplicateReviewed),
+  };
+}
+
+async function readSuppliedJobs() {
+  try {
+    const response = await fetch(SOURCE_FILE, { cache: "no-store" });
+    if (!response.ok) throw new Error("Could not load supplied CSV");
+    const text = await response.text();
+    const { records } = csvToObjects(text);
+    if (!records.length) throw new Error("Supplied CSV is empty");
+    return records.map(normalizeJob);
+  } catch {
+    return fallbackJobs.map(normalizeJob);
+  }
+}
+
+function jobToDatabaseRow(job) {
+  return {
+    id: String(job.id),
+    reported: job.reported || new Date().toISOString(),
+    channel: job.channel || "not recorded",
+    building: job.building || "Not recorded",
+    unit: String(job.unit || "Not recorded"),
+    tenant: job.tenant || "Tenant name not recorded",
+    what: job.what || "Problem not recorded",
+    type: job.type || "other",
+    tenant_urgent: job.tenantUrgent || "",
+    priority: job.priority || "",
+    landlord: job.landlord || "",
+    quote: job.quote === "" || job.quote === null ? null : Number(job.quote),
+    landlord_ok: job.landlordOk || "",
+    visits: job.visits || "",
+    next_visit: job.nextVisit ? dateOnly(job.nextVisit) : null,
+    notice_sent: job.noticeSent || null,
+    done: job.done ? dateOnly(job.done) : null,
+    notes: job.notes || "",
+    pets: job.pets || "",
+    access_permission: job.accessPermission || "",
+    merged_into: job.mergedInto || null,
+    source_reports: job.sourceReports?.length ? job.sourceReports.map(String) : [String(job.id)],
+    visit_time: job.visitTime || "",
+    tenant_status: job.tenantStatus || "",
+    duplicate_reviewed: Boolean(job.duplicateReviewed),
+  };
+}
+
+async function seedDatabase() {
+  const suppliedJobs = await readSuppliedJobs();
+  const { error } = await database.from("repairs").upsert(suppliedJobs.map(jobToDatabaseRow), {
+    onConflict: "id",
+  });
+  if (error) throw error;
+}
+
+async function loadDatabaseData({ seedIfEmpty = true } = {}) {
+  let { data, error } = await database.from("repairs").select("*").order("reported", { ascending: true });
+  if (error) throw error;
+  if (!data.length && seedIfEmpty) {
+    await seedDatabase();
+    const result = await database.from("repairs").select("*").order("reported", { ascending: true });
+    if (result.error) throw result.error;
+    data = result.data;
+  }
+  state.jobs = data.map(normalizeJob);
+  state.databaseReady = true;
+  state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
+}
+
+async function saveWorkspace(jobs = state.jobs) {
+  const records = Array.isArray(jobs) ? jobs : [jobs];
+  state.saving = true;
+  try {
+    const { error } = await database.from("repairs").upsert(records.map(jobToDatabaseRow), {
+      onConflict: "id",
+    });
+    if (error) throw error;
+    state.databaseReady = true;
+    state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
+  } finally {
+    state.saving = false;
+  }
+}
+
+async function replaceDatabase(jobs) {
+  state.saving = true;
+  try {
+    const { error: deleteError } = await database.from("repairs").delete().neq("id", "");
+    if (deleteError) throw deleteError;
+    if (jobs.length) {
+      const { error: insertError } = await database.from("repairs").insert(jobs.map(jobToDatabaseRow));
+      if (insertError) throw insertError;
+    }
+    state.jobs = jobs;
+    state.databaseReady = true;
+    state.sourceLabel = `Shared database · ${jobs.length} rows · live`;
+  } finally {
+    state.saving = false;
+  }
+}
+
+function renderAfterDatabaseChange() {
+  renderActiveView();
+  if (state.activeView === "requests") renderQueueTable();
+}
+
+function subscribeToDatabase() {
+  database
+    .channel("repairs-live")
+    .on("postgres_changes", { event: "*", schema: "public", table: "repairs" }, async (payload) => {
+      if (state.saving) return;
+      try {
+        await loadDatabaseData({ seedIfEmpty: false });
+        renderAfterDatabaseChange();
+        if (payload.eventType === "INSERT" && payload.new?.channel === "web form") {
+          showToast("New tenant request received", `Repair #${payload.new.id} appeared in the shared queue.`);
+        }
+      } catch {
+        state.sourceLabel = "Shared database connection interrupted";
+        renderAfterDatabaseChange();
+      }
+    })
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        state.databaseReady = true;
+        state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
+        document.querySelector("#data-state")?.replaceChildren(state.sourceLabel);
+      }
+    });
+}
+
+function parseDate(value) {
+  if (!value) return null;
+  const text = String(value).trim();
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00` : text.replace(" ", "T"));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function dateOnly(value) {
+  const date = parseDate(value);
+  if (!date) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+function daysBetween(startValue, endValue) {
+  const start = parseDate(startValue);
+  const end = parseDate(endValue);
+  if (!start || !end) return null;
+  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+  return Math.max(0, Math.round((endDay - startDay) / 86400000));
+}
+
+function median(values) {
+  const clean = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (!clean.length) return 0;
+  const middle = Math.floor(clean.length / 2);
+  return clean.length % 2 ? clean[middle] : (clean[middle - 1] + clean[middle]) / 2;
+}
+
+function asOfDate() {
+  const dates = state.jobs
+    .flatMap((job) => [parseDate(job.reported), parseDate(job.done)])
+    .filter(Boolean)
+    .sort((a, b) => b - a);
+  return dates[0] || new Date();
+}
+
+function displayDate(value, options = {}) {
+  const date = parseDate(value);
+  if (!date) return "Not recorded";
+  return new Intl.DateTimeFormat("en-CA", {
+    month: "short",
+    day: "numeric",
+    year: options.year ? "numeric" : undefined,
+  }).format(date);
+}
+
+function displayDateTime(value) {
+  const date = parseDate(value);
+  if (!date) return "Not recorded";
+  return new Intl.DateTimeFormat("en-CA", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function incidentKey(job) {
+  const key = [job.building, job.unit, job.tenant, job.type].map(normalizeText).join("|");
+  return key.replaceAll("|", "") ? key : `job-${job.id}`;
+}
+
+function openJobs() {
+  return state.jobs.filter((job) => !job.done && !job.mergedInto);
+}
+
+const followupPattern =
+  /following up|calling again|still waiting|still only|nobody.?s come|same problem|sorry to bother.*again|writing for.*still|still leaking|still broken/i;
+
+function priorMatchingRows(job) {
+  const reported = parseDate(job.reported);
+  if (!reported) return [];
+  return state.jobs
+    .filter(
+      (candidate) =>
+        candidate.id !== job.id &&
+        incidentKey(candidate) === incidentKey(job) &&
+        parseDate(candidate.reported) &&
+        parseDate(candidate.reported) < reported,
+    )
+    .sort((a, b) => parseDate(a.reported) - parseDate(b.reported));
+}
+
+function isConservativeFollowup(job) {
+  return (
+    !job.done &&
+    !job.mergedInto &&
+    !job.duplicateReviewed &&
+    followupPattern.test(job.what) &&
+    priorMatchingRows(job).length > 0
+  );
+}
+
+function duplicateGroup(job) {
+  if (!job || job.done || job.mergedInto) return [];
+  const sameIncident = state.jobs.filter(
+    (candidate) => !candidate.mergedInto && incidentKey(candidate) === incidentKey(job),
+  );
+  const hasOpenFollowup = sameIncident.some(isConservativeFollowup);
+  return hasOpenFollowup ? sameIncident : [];
+}
+
+function hasPendingOwner(job) {
+  if (!job.quote) return false;
+  return !job.landlordOk || /no reply/i.test(job.landlordOk);
+}
+
+function validWrittenNotice(job) {
+  if (!job.nextVisit || !job.noticeSent) return false;
+  const notice = parseDate(job.noticeSent);
+  const visit = parseDate(`${dateOnly(job.nextVisit)}T${job.visitTime || "09:00"}`);
+  if (!notice || !visit) return false;
+  return visit.getTime() - notice.getTime() >= 86400000;
+}
+
+function stageFor(job) {
+  if (job.done) return { key: "complete", label: "Complete", tone: "green" };
+  if (!String(job.priority || "").trim()) return { key: "review", label: "Needs review", tone: "purple" };
+  if (duplicateGroup(job).length > 1) return { key: "duplicate", label: "Possible duplicate", tone: "red" };
+  if (hasPendingOwner(job)) return { key: "approval", label: "Waiting on owner", tone: "amber" };
+  if (job.nextVisit && !validWrittenNotice(job)) return { key: "notice", label: "Needs written notice", tone: "red" };
+  if (job.nextVisit) return { key: "scheduled", label: "Scheduled", tone: "green" };
+  if (job.tenantStatus === "reschedule") return { key: "reschedule", label: "Needs reschedule", tone: "blue" };
+  return { key: "open", label: "Needs next action", tone: "blue" };
+}
+
+function nextActionFor(job) {
+  const stage = stageFor(job);
+  if (stage.key === "review") return "Kofi assesses priority; request stays open";
+  if (stage.key === "duplicate") return `Kofi reviews ${duplicateGroup(job).length} reports before any merge`;
+  if (stage.key === "approval") return `Waiting for ${job.landlord || "owner"} on ${job.quote ? `$${job.quote}` : "quote"}`;
+  if (stage.key === "notice") return "Record 24 hours’ written notice before Gus attends";
+  if (stage.key === "scheduled") return `Visit ${displayDate(job.nextVisit)}${job.visitTime ? ` at ${job.visitTime}` : ""}`;
+  if (stage.key === "reschedule") return "Kofi chooses the next visit time";
+  return "Choose and record the next action";
+}
+
+function metrics() {
+  const completedNormal = state.jobs.filter(
+    (job) => job.done && normalizeText(job.priority) === "normal" && parseDate(job.reported),
+  );
+  const normalDays = completedNormal.map((job) => daysBetween(job.reported, job.done));
+  const failedPattern = /no one home|tenant not expecting me|dog,\s*couldn.?t go in/i;
+  const failedAccessJobs = state.jobs.filter((job) => failedPattern.test(job.visits));
+  const withFailed = completedNormal
+    .filter((job) => failedPattern.test(job.visits))
+    .map((job) => daysBetween(job.reported, job.done));
+  const withoutFailed = completedNormal
+    .filter((job) => !failedPattern.test(job.visits))
+    .map((job) => daysBetween(job.reported, job.done));
+  const emergencies = state.jobs.filter((job) => normalizeText(job.priority) === "emergency" && job.done);
+  const emergenciesWithinDay = emergencies.filter((job) => daysBetween(job.reported, job.done) <= 1);
+  const distinctOpen = Math.max(0, openJobs().length - openJobs().filter(isConservativeFollowup).length);
+  const pendingApprovals = state.jobs.filter(hasPendingOwner);
+  return {
+    completedNormal: completedNormal.length,
+    normalMedian: median(normalDays),
+    normalWithinTwo: normalDays.filter((days) => days <= 2).length,
+    failedAccessRows: failedAccessJobs.length,
+    failedMedian: median(withFailed),
+    noFailedMedian: median(withoutFailed),
+    emergencies: emergencies.length,
+    emergenciesWithinDay: emergenciesWithinDay.length,
+    distinctOpen,
+    openRows: openJobs().length,
+    pendingApprovals: pendingApprovals.length,
+  };
+}
+
+function ownerAskedDate(job) {
+  const match = String(job.landlordOk).match(/asked\s+(\d{2})-(\d{2})/i);
+  if (!match) return null;
+  const year = parseDate(job.reported)?.getFullYear() || 2026;
+  return new Date(year, Number(match[1]) - 1, Number(match[2]), 12);
+}
+
+function ownerOkDate(job) {
+  const match = String(job.landlordOk).match(/OK\s+(\d{2})-(\d{2})/i);
+  if (!match) return null;
+  const year = parseDate(job.reported)?.getFullYear() || 2026;
+  return new Date(year, Number(match[1]) - 1, Number(match[2]), 12);
+}
+
+function approvalStats() {
+  const quoted = state.jobs.filter((job) => job.quote);
+  const pending = quoted.filter(hasPendingOwner);
+  const repliedDays = quoted
+    .map((job) => {
+      const asked = ownerAskedDate(job);
+      const ok = ownerOkDate(job);
+      return asked && ok ? daysBetween(asked, ok) : null;
+    })
+    .filter((value) => value !== null);
+  const completedCycles = quoted
+    .filter((job) => job.done)
+    .map((job) => daysBetween(job.reported, job.done));
+  return {
+    quoted,
+    pending,
+    replyAverage: repliedDays.length
+      ? (repliedDays.reduce((sum, value) => sum + value, 0) / repliedDays.length).toFixed(1)
+      : "0",
+    completedMedian: median(completedCycles),
+  };
+}
+
+function renderShell() {
+  document.body.className = "";
+  document.body.innerHTML = `
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="app">
+      <aside class="sidebar" aria-label="Main navigation">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">K</div>
+          <div><strong>Kestrel</strong><span>Repair Desk</span></div>
+        </div>
+        <nav class="nav">
+          ${navButton("overview", "⌂", "Overview")}
+          ${navButton("requests", "≡", "Repair queue", "open-count")}
+          ${navButton("tenant", "＋", "Report a repair")}
+          ${navButton("visits", "✦", "Visit planning")}
+          ${navButton("approvals", "$", "Owner approvals", "approval-count")}
+          ${navButton("data", "⇅", "Data and export")}
+        </nav>
+        <div class="scope-card">
+          <strong>Final test version</strong>
+          <p>Changes sync through a shared demo database. Messages and emails are simulated; no real person is contacted.</p>
+        </div>
+        <div class="profile">
+          <div class="avatar" aria-hidden="true">KM</div>
+          <div><strong>Kofi Mensah</strong><span>Office coordinator workspace</span></div>
+        </div>
+      </aside>
+      <div class="shell">
+        <header class="topbar">
+          <button class="mobile-menu" type="button" aria-label="Open navigation">☰</button>
+          <div><p class="eyebrow">One workspace · enter each request once</p><h1 id="page-title"></h1></div>
+          <div class="topbar-actions">
+            <span class="data-state" id="data-state"></span>
+            <button class="button-quiet" type="button" data-view="data">Import CSV</button>
+            <button class="button" type="button" data-action="new-request">Add request</button>
+          </div>
+        </header>
+        <main id="main-content"><div id="view-container"></div></main>
+      </div>
+    </div>
+    <div id="modal-root"></div>
+    <div class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  `;
+}
+
+function navButton(view, icon, label, countId = "") {
+  return `
+    <button class="nav-button" type="button" data-view="${view}">
+      <span class="nav-icon" aria-hidden="true">${icon}</span>
+      <span>${label}</span>
+      ${countId ? `<span class="nav-badge" id="${countId}">0</span>` : ""}
+    </button>
+  `;
+}
+
+function renderActiveView() {
+  const title = document.querySelector("#page-title");
+  const container = document.querySelector("#view-container");
+  if (!title || !container) return;
+  title.textContent = viewTitles[state.activeView];
+  document.querySelectorAll(".nav-button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.view === state.activeView);
+  });
+  document.querySelector("#data-state").textContent = state.sourceLabel;
+  document.querySelector("#open-count").textContent = metrics().distinctOpen;
+  document.querySelector("#approval-count").textContent = metrics().pendingApprovals;
+
+  const views = {
+    overview: renderOverview,
+    requests: renderRequests,
+    tenant: renderTenantForm,
+    visits: renderVisits,
+    approvals: renderApprovals,
+    data: renderData,
+  };
+  container.innerHTML = `<section class="view active">${views[state.activeView]()}</section>`;
+}
+
+function renderOverview() {
+  const values = metrics();
+  const owner = approvalStats();
+  const actions = overviewActions();
+  return `
+    <div class="banner">
+      <div class="banner-icon" aria-hidden="true">!</div>
+      <div>
+        <strong>Written notice is a required visit check</strong>
+        <p>Gus must see that 24 hours’ written notice was sent. Tenant confirmation is tracked separately.</p>
+      </div>
+      <button class="button-text" type="button" data-view="visits">Plan a visit →</button>
+    </div>
+    <div class="metric-grid" aria-label="Repair metrics">
+      ${metricCard("Distinct open jobs", values.distinctOpen, `${values.openRows} open rows before possible duplicates are grouped`, "↗")}
+      ${metricCard("Normal repair time", `${values.normalMedian} days`, `report-to-done median; ${values.normalWithinTwo}/${values.completedNormal} within 2 days`, "◷")}
+      ${metricCard("Rows with failed access", values.failedAccessRows, "no one home, not expecting Gus, or dog", "⌂")}
+      ${metricCard("Emergency response", `${values.emergenciesWithinDay} / ${values.emergencies}`, "completed within one calendar day", "✓")}
+    </div>
+    <div class="dashboard-grid">
+      <article class="panel panel-pad">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Start here</p><h2>Jobs needing a next action</h2></div>
+          <button class="button-text" type="button" data-view="requests">See the full queue →</button>
+        </div>
+        <div class="action-list">
+          ${actions.length ? actions.map(renderOverviewAction).join("") : `<p style="padding-top:18px">No open actions in this workspace.</p>`}
+        </div>
+      </article>
+      <aside class="panel panel-pad">
+        <div class="panel-heading"><div><p class="eyebrow">What the records show</p><h2>Separate the reasons for waiting</h2></div></div>
+        <div class="breakdown">
+          ${breakdownRow("Repairs with failed access", `${values.failedMedian} day median`, values.failedMedian, Math.max(values.failedMedian, owner.completedMedian, 1))}
+          ${breakdownRow("No recorded failed access", `${values.noFailedMedian} day median`, values.noFailedMedian, Math.max(values.failedMedian, owner.completedMedian, 1))}
+          ${breakdownRow("Completed quoted repairs", `${owner.completedMedian} day median`, owner.completedMedian, Math.max(values.failedMedian, owner.completedMedian, 1))}
+        </div>
+        <div class="evidence-note"><span>i</span><p>The 10-day figure measures the tenant’s full wait from report to done. Failed access and owner approval remain visible instead of being removed.</p></div>
+      </aside>
+    </div>
+  `;
+}
+
+function metricCard(label, value, note, symbol) {
+  return `
+    <article class="metric-card">
+      <div class="metric-label"><span>${escapeHtml(label)}</span><span class="metric-symbol" aria-hidden="true">${symbol}</span></div>
+      <strong class="metric-value">${escapeHtml(value)}</strong>
+      <p>${escapeHtml(note)}</p>
+    </article>
+  `;
+}
+
+function breakdownRow(label, valueLabel, value, maximum) {
+  const width = Math.max(5, Math.round((Number(value) / Number(maximum || 1)) * 100));
+  return `
+    <div class="breakdown-row">
+      <header><span>${escapeHtml(label)}</span><strong>${escapeHtml(valueLabel)}</strong></header>
+      <div class="track"><span style="width:${width}%"></span></div>
+    </div>
+  `;
+}
+
+function overviewActions() {
+  const jobs = openJobs();
+  const duplicate =
+    jobs.find((job) => job.id === "90" && duplicateGroup(job).length > 1) ||
+    jobs.find((job) => duplicateGroup(job).length > 1);
+  const review = jobs.find((job) => !job.priority);
+  const pending = jobs
+    .filter(hasPendingOwner)
+    .sort((a, b) => (ownerAskedDate(a) || asOfDate()) - (ownerAskedDate(b) || asOfDate()))[0];
+  const notice = jobs.find((job) => job.nextVisit && !validWrittenNotice(job));
+  const selected = [duplicate, review, pending, notice].filter(Boolean);
+  return [...new Map(selected.map((job) => [job.id, job])).values()].slice(0, 4);
+}
+
+function renderOverviewAction(job) {
+  const stage = stageFor(job);
+  const action = stage.key === "duplicate" ? "review-duplicate" : stage.key === "approval" ? "owner-brief" : stage.key === "notice" ? "schedule-job" : "view-job";
+  return `
+    <div class="action-row">
+      <div class="job-number">${escapeHtml(job.id)}</div>
+      <div>
+        <div class="action-title"><strong>${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</strong><span class="badge ${stage.tone}">${stage.label}</span></div>
+        <p>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</p>
+        <div class="action-meta"><span>Reported ${displayDate(job.reported)}</span><span>${escapeHtml(nextActionFor(job))}</span></div>
+      </div>
+      <button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">Open</button>
+    </div>
+  `;
+}
+
+function renderRequests() {
+  return `
+    <div class="section-intro">
+      <div>
+        <p class="eyebrow">One request entered once</p>
+        <h2>Repair queue</h2>
+        <p>Blank priority never removes a request. Possible matches are flagged, and Kofi decides whether to merge them.</p>
+      </div>
+      <div class="section-actions">
+        <button class="button-quiet" type="button" data-action="filter-duplicates">Possible duplicates</button>
+        <button class="button" type="button" data-action="new-request">Add request</button>
+      </div>
+    </div>
+    <div class="filter-bar">
+      <label class="search"><span class="sr-only">Search repairs</span><input id="queue-search" type="search" value="${escapeHtml(state.search)}" placeholder="Search tenant, building or problem" /></label>
+      <label><span class="sr-only">Filter by stage</span>
+        <select id="queue-filter">
+          ${filterOption("all", "All open jobs")}
+          ${filterOption("review", "Needs review")}
+          ${filterOption("duplicate", "Possible duplicates")}
+          ${filterOption("approval", "Waiting on owner")}
+          ${filterOption("notice", "Needs written notice")}
+          ${filterOption("scheduled", "Scheduled")}
+          ${filterOption("open", "Needs next action")}
+        </select>
+      </label>
+      <div class="filter-count"><strong id="queue-count">0</strong> rows shown</div>
+    </div>
+    <div class="table-wrap" id="queue-table-container"></div>
+  `;
+}
+
+function filterOption(value, label) {
+  return `<option value="${value}" ${state.statusFilter === value ? "selected" : ""}>${label}</option>`;
+}
+
+function renderQueueTable() {
+  const container = document.querySelector("#queue-table-container");
+  if (!container) return;
+  const query = normalizeText(state.search);
+  const jobs = openJobs()
+    .filter((job) => {
+      const haystack = normalizeText([job.id, job.tenant, job.building, job.unit, job.what, job.type].join(" "));
+      const stage = stageFor(job);
+      return (!query || haystack.includes(query)) && (state.statusFilter === "all" || stage.key === state.statusFilter);
+    })
+    .sort((a, b) => {
+      const rank = { review: 0, duplicate: 1, approval: 2, notice: 3, reschedule: 4, open: 5, scheduled: 6 };
+      return (rank[stageFor(a).key] ?? 9) - (rank[stageFor(b).key] ?? 9) || String(a.reported).localeCompare(String(b.reported));
+    });
+
+  container.innerHTML = `
+    <table>
+      <thead><tr><th>Job</th><th>Tenant and issue</th><th>Stage</th><th>Age</th><th>Next action</th><th><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        ${jobs.length ? jobs.map(renderQueueRow).join("") : `<tr><td colspan="6">No open requests match this filter.</td></tr>`}
+      </tbody>
+    </table>
+  `;
+  const count = document.querySelector("#queue-count");
+  if (count) count.textContent = jobs.length;
+}
+
+function renderQueueRow(job) {
+  const stage = stageFor(job);
+  const age = daysBetween(job.reported, asOfDate());
+  const action = stage.key === "duplicate" ? "review-duplicate" : stage.key === "approval" ? "owner-brief" : "view-job";
+  return `
+    <tr>
+      <td><strong>#${escapeHtml(job.id)}</strong></td>
+      <td class="job-cell"><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</span></td>
+      <td class="stage-cell"><span class="badge ${stage.tone}">${stage.label}</span></td>
+      <td><strong>${age ?? "—"}d</strong></td>
+      <td class="next-cell">${escapeHtml(nextActionFor(job))}</td>
+      <td><div class="row-actions"><button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">${stage.key === "duplicate" ? "Review" : "Open"}</button></div></td>
+    </tr>
+  `;
+}
+
+function renderTenantForm() {
+  if (state.tenantReceipt) {
+    return `
+      <div class="panel success-panel">
+        <div class="success-mark">✓</div>
+        <p class="eyebrow">Request received in this demonstration</p>
+        <h2>Reference #${escapeHtml(state.tenantReceipt)}</h2>
+        <p>The request appeared once in Kofi’s queue as “Needs review.” No real message was sent and no real tenant data should be entered here.</p>
+        <button class="button" type="button" data-action="another-tenant-report">Report another problem</button>
+      </div>
+    `;
+  }
+  return `
+    <div class="section-intro">
+      <div><p class="eyebrow">Optional tenant channel</p><h2>Report a repair</h2><p>This form adds one request directly to Kofi’s queue. Phone and voicemail remain available for tenants who cannot use it.</p></div>
+      <span class="badge purple">No account or app download</span>
+    </div>
+    <div class="form-layout">
+      <form class="panel form-card" id="tenant-report-form">
+        <header><h2>Tell Kestrel what is wrong</h2><p>For this simulated tool, use demonstration information only.</p></header>
+        <div class="form-grid">
+          <label class="field">Your name<input name="tenant" required autocomplete="name" placeholder="Example: Tasha Morrison" /></label>
+          <label class="field">Best contact method<select name="contact"><option>Phone</option><option>Email</option><option>Text</option></select></label>
+          <label class="field">Building address<input name="building" required placeholder="Example: 41 Harlow St" /></label>
+          <label class="field">Unit<input name="unit" required placeholder="Example: 6" /></label>
+          <label class="field">Type of problem<select name="type"><option value="plumbing">Plumbing</option><option value="heat">Heat</option><option value="electrical">Electrical</option><option value="appliance">Appliance</option><option value="door/lock">Door or lock</option><option value="pests">Pests</option><option value="other">Other</option></select></label>
+          <label class="field">Pets at the unit?<select name="pets"><option value="No pets reported">No</option><option value="Pet at unit">Yes</option><option value="Not answered">Prefer not to say</option></select></label>
+          <label class="field full">What is happening?<textarea name="what" required placeholder="Describe the problem and where it is"></textarea></label>
+          <fieldset class="field full" style="border:0;padding:0;margin:0">
+            <legend>May Gus enter if nobody is home?</legend>
+            <div class="radio-line">
+              <label class="radio-card"><input type="radio" name="access" value="Yes, permission recorded" required /> Yes</label>
+              <label class="radio-card"><input type="radio" name="access" value="No, arrange access" required /> No</label>
+              <label class="radio-card"><input type="radio" name="access" value="Kofi must confirm" required /> Call me first</label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="form-actions"><button class="button" type="submit">Send repair request</button></div>
+      </form>
+      <aside class="panel channel-card">
+        <p class="eyebrow">Other ways to report</p><h2>The form is not the only route</h2><p style="font-size:.72rem">Kofi said some tenants will still phone or leave voicemail. Those requests are entered once into the same queue.</p>
+        <div class="channel-list">
+          ${channelRow("☎", "Phone", "Kofi enters the call once")}
+          ${channelRow("◉", "Voicemail", "Kofi listens and enters it once")}
+          ${channelRow("@", "Email", "Kept as the source message")}
+          ${channelRow("✓", "Emergency line", "Water coming in, no heat, no power or lockout")}
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+function channelRow(icon, title, copy) {
+  return `<div class="channel-row"><span class="channel-icon">${icon}</span><div><strong>${title}</strong><span>${copy}</span></div></div>`;
+}
+
+function renderVisits() {
+  const candidates = openJobs().filter((job) => !hasPendingOwner(job));
+  if (!state.selectedJobId || !candidates.some((job) => job.id === state.selectedJobId)) {
+    state.selectedJobId = candidates.find((job) => job.id === "90")?.id || candidates[0]?.id || null;
+  }
+  const job = state.jobs.find((item) => item.id === state.selectedJobId);
+  if (!job) return `<div class="panel panel-pad"><h2>No repair is ready to schedule</h2><p>Owner approval jobs remain paused.</p></div>`;
+  const notice = scheduleNoticeStatus();
+  const preview = messagePreview(job);
+  return `
+    <div class="section-intro">
+      <div><p class="eyebrow">Simple messages · no Gus app</p><h2>Plan a visit</h2><p>Kofi schedules the job once. The tenant gets the visit details, and Gus receives one morning list plus an urgent cancellation text only when needed.</p></div>
+      <span class="badge purple">Messages are simulated</span>
+    </div>
+    <div class="schedule-layout">
+      <form class="panel schedule-card" id="schedule-form">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Selected repair</p><h2>${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</h2></div>
+          <span class="badge ${stageFor(job).tone}">${stageFor(job).label}</span>
+        </div>
+        <div class="form-grid">
+          <label class="field full">Repair<select id="schedule-job-select">${candidates.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === job.id ? "selected" : ""}>#${escapeHtml(candidate.id)} · ${escapeHtml(candidate.tenant)} · ${escapeHtml(candidate.what)}</option>`).join("")}</select></label>
+        </div>
+        <div class="job-summary">
+          <div><span>Address</span><strong>${escapeHtml(job.building)}, Unit ${escapeHtml(job.unit)}</strong></div>
+          <div><span>Access</span><strong>${escapeHtml(job.accessPermission || "Kofi must confirm")}</strong></div>
+          <div><span>Pets</span><strong>${escapeHtml(job.pets || "Not recorded")}</strong></div>
+          <div><span>Last visit</span><strong>${escapeHtml(job.visits || "No visit recorded")}</strong></div>
+        </div>
+        <div class="form-grid">
+          <label class="field">Visit date<input id="visit-date" type="date" required value="${escapeHtml(state.scheduleDraft.date)}" /></label>
+          <label class="field">Start time<input id="visit-time" type="time" required value="${escapeHtml(state.scheduleDraft.time)}" /></label>
+          <label class="field">Arrival window<select id="visit-window"><option ${state.scheduleDraft.window === "1 hour" ? "selected" : ""}>1 hour</option><option ${state.scheduleDraft.window === "2 hours" ? "selected" : ""}>2 hours</option><option ${state.scheduleDraft.window === "Morning" ? "selected" : ""}>Morning</option><option ${state.scheduleDraft.window === "Afternoon" ? "selected" : ""}>Afternoon</option></select></label>
+          <label class="field">Written notice sent<input id="notice-time" type="datetime-local" required value="${escapeHtml(state.scheduleDraft.notice)}" /><small>This records the date; it does not replace Kofi’s notice paperwork.</small></label>
+        </div>
+        <div class="notice-check ${notice.valid ? "valid" : ""}" id="notice-check">
+          <span aria-hidden="true">${notice.valid ? "✓" : "!"}</span>
+          <div><strong>${notice.title}</strong><p>${notice.copy}</p></div>
+        </div>
+        <div class="form-actions"><button class="button" type="submit">Save schedule and prepare messages</button></div>
+      </form>
+      <div class="message-column">
+        ${messageCard("T", job.tenant, "Tenant visit message", preview.tenant, false)}
+        ${messageCard("G", "Gus", "One morning text", preview.gus, true)}
+        ${state.lastReply ? renderReplyResult(state.lastReply) : ""}
+      </div>
+    </div>
+  `;
+}
+
+function scheduleNoticeStatus() {
+  const notice = parseDate(state.scheduleDraft.notice);
+  const visit = parseDate(`${state.scheduleDraft.date}T${state.scheduleDraft.time}`);
+  if (!notice || !visit) return { valid: false, title: "Add the notice and visit times", copy: "The visit cannot be released to Gus yet." };
+  const hours = (visit - notice) / 3600000;
+  if (hours < 24) return { valid: false, title: "Less than 24 hours’ written notice", copy: `${Math.max(0, Math.floor(hours))} hours are recorded. Choose a later visit or an earlier notice time.` };
+  return { valid: true, title: "Written-notice check passed", copy: `${Math.floor(hours)} hours between the recorded written notice and visit.` };
+}
+
+function messagePreview(job) {
+  const visit = parseDate(`${state.scheduleDraft.date}T${state.scheduleDraft.time}`);
+  const start = visit
+    ? new Intl.DateTimeFormat("en-CA", { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(visit)
+    : "the selected time";
+  let windowCopy = state.scheduleDraft.window;
+  if (/^\d/.test(windowCopy) && visit) {
+    const end = new Date(visit);
+    end.setHours(end.getHours() + Number(windowCopy[0]));
+    windowCopy = `${new Intl.DateTimeFormat("en-CA", { hour: "numeric", minute: "2-digit" }).format(visit)}–${new Intl.DateTimeFormat("en-CA", { hour: "numeric", minute: "2-digit" }).format(end)}`;
+  }
+  return {
+    tenant: `Hi ${job.tenant.split(" ")[0]}, Kestrel has scheduled Gus for ${start}${/^\d/.test(state.scheduleDraft.window) ? ` (${windowCopy})` : `, ${windowCopy.toLowerCase()}`}. Reply CONFIRM, CHANGE or CANCEL.`,
+    gus: `Morning Gus. ${state.scheduleDraft.time} · ${job.building}, Unit ${job.unit} · ${job.what}. 24-hour written notice recorded.`,
+  };
+}
+
+function messageCard(initial, title, subtitle, copy, gus) {
+  return `
+    <article class="message-card">
+      <div class="message-head"><div class="message-avatar ${gus ? "gus" : ""}">${initial}</div><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(subtitle)}</span></div><span class="simulation">SIMULATED</span></div>
+      <div class="message-body">
+        <div class="bubble"><p id="${gus ? "gus-preview" : "tenant-preview"}">${escapeHtml(copy)}</p><small>Preview</small></div>
+        ${gus ? "" : `<div class="message-actions"><button class="small-button" type="button" data-action="tenant-reply" data-reply="confirm">Confirm</button><button class="small-button" type="button" data-action="tenant-reply" data-reply="change">Need another time</button><button class="small-button" type="button" data-action="tenant-reply" data-reply="cancel">Cancel visit</button></div>`}
+      </div>
+      ${gus ? `<div class="morning-rule"><span>✓</span><p>Gus receives one morning list. A cancellation after that list is the only immediate exception text.</p></div>` : ""}
+    </article>
+  `;
+}
+
+function renderReplyResult(reply) {
+  const copy = {
+    confirm: ["Tenant confirmed", "Kofi can see that access is expected. Written notice remains a separate check."],
+    change: ["Kofi must reschedule", "The requested change is on the same job row. Gus receives the new visit in his next morning list."],
+    cancel: ["Cancellation exception created", "Kofi was alerted to rebook, and Gus received one immediate cancellation text to prevent a wasted trip."],
+  }[reply];
+  return `<div class="info-note"><span>✓</span><div><strong>${copy[0]}</strong><p>${copy[1]}</p></div></div>`;
+}
+
+function renderApprovals() {
+  const stats = approvalStats();
+  return `
+    <div class="section-intro">
+      <div><p class="eyebrow">Visibility, not automatic approval</p><h2>Owner approvals</h2><p>Repairs over $300 wait for owner approval. Marie makes the difficult call; Kofi records the result on the existing job.</p></div>
+      <span class="badge grey">${stats.quoted.length} quoted jobs in current records</span>
+    </div>
+    <div class="approval-summary">
+      <article><span>Awaiting owner response</span><strong>${stats.pending.length}</strong><p>still open in current records</p></article>
+      <article><span>Average recorded reply</span><strong>${stats.replyAverage} days</strong><p>for owners who replied</p></article>
+      <article><span>Completed quoted cycle</span><strong>${stats.completedMedian} days</strong><p>median report-to-done time</p></article>
+    </div>
+    <div class="approval-list">
+      ${stats.pending.length ? stats.pending.sort((a, b) => (ownerAskedDate(a) || asOfDate()) - (ownerAskedDate(b) || asOfDate())).map(renderApprovalItem).join("") : `<div class="panel panel-pad"><h2>No owner replies are outstanding</h2></div>`}
+    </div>
+    <div class="info-note" style="margin-top:16px"><span>i</span><p>This screen cannot approve spending, force an owner to reply, or apply private management agreements. Sending real emails is outside this version.</p></div>
+  `;
+}
+
+function renderApprovalItem(job) {
+  const asked = ownerAskedDate(job);
+  const wait = asked ? daysBetween(asked, asOfDate()) : "—";
+  return `
+    <article class="approval-item">
+      <div><span class="badge red">${wait} days without a recorded reply</span><h3>${escapeHtml(job.what)}</h3><p>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.tenant)}</p></div>
+      <div class="approval-facts">
+        <div><span>Amount</span><strong>$${escapeHtml(job.quote)}</strong></div>
+        <div><span>Landlord</span><strong>${escapeHtml(job.landlord || "Not recorded")}</strong></div>
+        <div><span>Asked</span><strong>${asked ? displayDate(asked) : "Not recorded"}</strong></div>
+        <div><span>Latest record</span><strong>${escapeHtml(job.landlordOk || "No reply")}</strong></div>
+      </div>
+      <div class="approval-buttons">
+        <button class="small-button" type="button" data-action="owner-brief" data-id="${escapeHtml(job.id)}">Marie’s call brief</button>
+        <button class="small-button" type="button" data-action="owner-decision" data-id="${escapeHtml(job.id)}">Kofi records result</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderData() {
+  const preview = state.importPreview;
+  return `
+    <div class="section-intro">
+      <div><p class="eyebrow">One source of truth</p><h2>Import and export repair records</h2><p>A CSV can replace the shared demo database after a preview. Blank priority is accepted and becomes “Needs review.”</p></div>
+      <span class="badge green">${state.jobs.length} rows loaded</span>
+    </div>
+    <div class="data-layout">
+      <section class="panel form-card">
+        <header><h2>Import a repair CSV</h2><p>After confirmation, valid rows are saved in the shared Supabase demo database. No Kestrel account or paid service is used.</p></header>
+        <label class="drop-zone">
+          <input id="csv-input" type="file" accept=".csv,text/csv" />
+          <span aria-hidden="true">⇧</span>
+          <strong>Choose a CSV file</strong>
+          <small>Required: reported, channel, building, unit and what_they_said. Priority may be blank.</small>
+        </label>
+        ${preview ? renderImportPreview(preview) : ""}
+        <div class="data-actions">
+          <button class="button-quiet" type="button" data-action="download-csv">Download current CSV</button>
+          <button class="button-quiet button-danger" type="button" data-action="reset-data">Reset supplied demonstration data</button>
+        </div>
+      </section>
+      <aside class="panel channel-card">
+        <p class="eyebrow">Import rules</p><h2>No request disappears silently</h2>
+        <ul class="rule-list">
+          <li><span>✓</span>Missing priority is accepted as “Needs review.”</li>
+          <li><span>✓</span>Every row without a done date remains open.</li>
+          <li><span>✓</span>Possible duplicates remain separate until Kofi approves a merge.</li>
+          <li><span>✓</span>The imported file only replaces the shared demo data after confirmation.</li>
+          <li><span>✓</span>Export downloads a backup of the current shared data.</li>
+        </ul>
+      </aside>
+    </div>
+  `;
+}
+
+function renderImportPreview(preview) {
+  const className = preview.valid ? "import-result" : "import-result error";
+  return `
+    <div class="${className}">
+      <strong>${escapeHtml(preview.fileName)}</strong><br />
+      ${escapeHtml(preview.message)}
+      ${preview.valid ? `<div class="data-actions"><button class="button" type="button" data-action="apply-import">Use these ${preview.records.length} rows</button></div>` : ""}
+    </div>
+  `;
+}
+
+function openModal(content, small = false) {
+  const root = document.querySelector("#modal-root");
+  root.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal">
+      <section class="modal ${small ? "small" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <button class="modal-close" type="button" data-action="close-modal" aria-label="Close dialog">×</button>
+        ${content}
+      </section>
+    </div>
+  `;
+  document.body.style.overflow = "hidden";
+  setTimeout(() => root.querySelector(".modal-close")?.focus(), 20);
+}
+
+function closeModal() {
+  document.querySelector("#modal-root").innerHTML = "";
+  document.body.style.overflow = "";
+}
+
+function openNewRequest() {
+  openModal(`
+    <p class="eyebrow">Office intake · one entry</p>
+    <h2 id="modal-title">Add a repair request</h2>
+    <p class="modal-subtitle">Use this for phone, voicemail, email or a message passed on by Gus. Priority can be assessed later.</p>
+    <form id="office-request-form">
+      <div class="form-grid">
+        <label class="field">Tenant<input name="tenant" required /></label>
+        <label class="field">Source<select name="channel"><option>phone</option><option>voicemail</option><option>email</option><option>text-to-Gus</option><option>web form</option></select></label>
+        <label class="field">Building<input name="building" required /></label>
+        <label class="field">Unit<input name="unit" required /></label>
+        <label class="field">Problem type<select name="type"><option>plumbing</option><option>heat</option><option>electrical</option><option>appliance</option><option>door/lock</option><option>pests</option><option>other</option></select></label>
+        <label class="field">Priority<select name="priority"><option value="">Needs review</option><option value="normal">Normal</option><option value="emergency">Emergency</option></select></label>
+        <label class="field">Pets<select name="pets"><option value="">Not recorded</option><option>No pets reported</option><option>Pet at unit</option></select></label>
+        <label class="field">Entry permission<select name="access"><option value="">Not recorded</option><option>Yes, permission recorded</option><option>No, arrange access</option><option>Kofi must confirm</option></select></label>
+        <label class="field full">What the tenant said<textarea name="what" required></textarea></label>
+      </div>
+      <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Cancel</button><button class="button" type="submit">Check and save once</button></div>
+    </form>
+  `);
+}
+
+function openJob(jobId) {
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  if (!job) return;
+  const stage = stageFor(job);
+  openModal(`
+    <p class="eyebrow">Repair #${escapeHtml(job.id)}</p>
+    <h2 id="modal-title">${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</h2>
+    <p class="modal-subtitle">${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</p>
+    <div class="job-summary">
+      <div><span>Stage</span><strong>${stage.label}</strong></div>
+      <div><span>Priority</span><strong>${escapeHtml(job.priority || "Needs review")}</strong></div>
+      <div><span>Source</span><strong>${escapeHtml(job.channel || "Not recorded")}</strong></div>
+      <div><span>Reported</span><strong>${displayDateTime(job.reported)}</strong></div>
+      <div><span>Pets</span><strong>${escapeHtml(job.pets || "Not recorded")}</strong></div>
+      <div><span>Entry permission</span><strong>${escapeHtml(job.accessPermission || "Not recorded")}</strong></div>
+    </div>
+    <div class="info-note"><span>→</span><p><strong>Next action:</strong> ${escapeHtml(nextActionFor(job))}</p></div>
+    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Close</button><button class="button" type="button" data-action="schedule-job" data-id="${escapeHtml(job.id)}">Plan visit</button></div>
+  `);
+}
+
+function openDuplicateReview(jobId) {
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  const group = duplicateGroup(job);
+  if (!job || group.length < 2) {
+    showToast("No open match remains", "This request is not currently in a duplicate group.");
+    return;
+  }
+  const canonical = [...group]
+    .filter((item) => !item.done)
+    .sort((a, b) => String(a.reported).localeCompare(String(b.reported)))[0];
+  openModal(`
+    <p class="eyebrow">Kofi decides · no automatic merge</p>
+    <h2 id="modal-title">${escapeHtml(canonical.tenant)} · possible repeat reports</h2>
+    <p class="modal-subtitle">These rows share the tenant, building, unit and problem type. Read the original words before deciding.</p>
+    <div class="duplicate-list">
+      ${group
+        .sort((a, b) => String(a.reported).localeCompare(String(b.reported)))
+        .map(
+          (item) => `
+            <article class="duplicate-row">
+              <span>#${escapeHtml(item.id)} · ${displayDate(item.reported)}</span>
+              <div><strong>${item.id === canonical.id ? "Keep as the open job" : item.done ? "Earlier completed record" : `${escapeHtml(item.channel)} report`}</strong><p>${escapeHtml(item.what)}</p></div>
+            </article>
+          `,
+        )
+        .join("")}
+    </div>
+    <div class="info-note" style="margin-top:14px"><span>i</span><p>Merging keeps every source message in the job history. Nothing is deleted.</p></div>
+    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Keep separate</button><button class="button" type="button" data-action="merge-group" data-id="${escapeHtml(canonical.id)}">Approve merge into #${escapeHtml(canonical.id)}</button></div>
+  `);
+}
+
+async function mergeGroup(canonicalId) {
+  const canonical = state.jobs.find((job) => job.id === String(canonicalId));
+  const group = duplicateGroup(canonical);
+  if (!canonical || group.length < 2) return;
+  canonical.sourceReports = [...new Set(group.flatMap((job) => job.sourceReports?.length ? job.sourceReports : [job.id]))];
+  canonical.duplicateReviewed = true;
+  canonical.notes = [canonical.notes, ...group.filter((job) => job.id !== canonical.id).map((job) => `${job.reported} ${job.channel}: ${job.what}`)]
+    .filter(Boolean)
+    .join(" | ");
+  group.forEach((job) => {
+    if (job.id !== canonical.id && !job.done) job.mergedInto = canonical.id;
+  });
+  await saveWorkspace(group);
+  closeModal();
+  renderActiveView();
+  if (state.activeView === "requests") renderQueueTable();
+  showToast("Merge approved by Kofi", `${group.length} reports now appear in one job history. Source messages were kept.`);
+}
+
+function ownerBrief(jobId) {
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  if (!job) return;
+  const asked = ownerAskedDate(job);
+  openModal(`
+    <p class="eyebrow">Marie’s phone brief</p>
+    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · $${escapeHtml(job.quote)}</h2>
+    <p class="modal-subtitle">Marie asked for the job, amount, landlord and date requested. She is not required to type notes after the call.</p>
+    <div class="job-summary">
+      <div><span>Job</span><strong>#${escapeHtml(job.id)} · ${escapeHtml(job.what)}</strong></div>
+      <div><span>Tenant</span><strong>${escapeHtml(job.tenant)}</strong></div>
+      <div><span>Property</span><strong>${escapeHtml(job.building)}, Unit ${escapeHtml(job.unit)}</strong></div>
+      <div><span>Approval asked</span><strong>${asked ? displayDate(asked) : "Not recorded"}</strong></div>
+    </div>
+    <div class="info-note"><span>i</span><p>After Marie passes on the result, Kofi records it on this existing job. No second list is created.</p></div>
+    <div class="modal-actions"><button class="button" type="button" data-action="close-modal">Close brief</button></div>
+  `, true);
+}
+
+function ownerDecision(jobId) {
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  if (!job) return;
+  openModal(`
+    <p class="eyebrow">Kofi records the result</p>
+    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · repair #${escapeHtml(job.id)}</h2>
+    <p class="modal-subtitle">Update the existing repair once. Marie does not need another form.</p>
+    <form id="owner-decision-form" data-id="${escapeHtml(job.id)}">
+      <div class="form-grid">
+        <label class="field">Decision<select name="decision"><option value="approved">Approved</option><option value="declined">Declined</option><option value="no reply">No reply after call</option></select></label>
+        <label class="field">Date<input name="date" type="date" required value="2026-12-02" /></label>
+        <label class="field full">Short update<textarea name="note" placeholder="Only what Kofi needs for the next action"></textarea></label>
+      </div>
+      <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Cancel</button><button class="button" type="submit">Save on this job</button></div>
+    </form>
+  `, true);
+}
+
+async function addRequest(values, channelOverride = "") {
+  const numericIds = state.jobs.map((job) => Number(job.id)).filter(Number.isFinite);
+  const id = String((numericIds.length ? Math.max(...numericIds) : 0) + 1);
+  const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+  const job = normalizeJob({
+    req: id,
+    reported: now,
+    channel: channelOverride || values.channel || "web form",
+    building: values.building,
+    unit: values.unit,
+    tenant: values.tenant,
+    what_they_said: values.what,
+    type: values.type || "other",
+    priority: values.priority || "",
+    pets: values.pets || "",
+    access_permission: values.access || "",
+    notes: values.contact ? `Preferred contact: ${values.contact}` : "",
+  });
+  state.jobs.push(job);
+  try {
+    await saveWorkspace([job]);
+  } catch (error) {
+    state.jobs = state.jobs.filter((item) => item !== job);
+    throw error;
+  }
+  return job;
+}
+
+function formValues(form) {
+  return Object.fromEntries(new FormData(form).entries());
+}
+
+async function scheduleSelectedJob() {
+  const job = state.jobs.find((item) => item.id === state.selectedJobId);
+  if (!job) return;
+  const notice = scheduleNoticeStatus();
+  if (!notice.valid) {
+    showToast("Schedule not released", "Record at least 24 hours between written notice and the visit.");
+    return;
+  }
+  job.nextVisit = state.scheduleDraft.date;
+  job.noticeSent = state.scheduleDraft.notice;
+  job.visitTime = state.scheduleDraft.time;
+  job.tenantStatus = "pending confirmation";
+  await saveWorkspace([job]);
+  renderActiveView();
+  showToast("Schedule saved once", "Tenant and Gus message previews were prepared. No real SMS was sent.");
+}
+
+async function handleTenantReply(reply) {
+  const job = state.jobs.find((item) => item.id === state.selectedJobId);
+  if (!job) return;
+  state.lastReply = reply;
+  if (reply === "confirm") {
+    job.tenantStatus = "confirmed";
+  } else {
+    job.tenantStatus = "reschedule";
+    job.nextVisit = "";
+    job.noticeSent = "";
+    if (reply === "cancel") {
+      job.notes = [job.notes, "Tenant cancelled after morning list; immediate Gus exception text simulated"].filter(Boolean).join(" | ");
+    }
+  }
+  await saveWorkspace([job]);
+  renderActiveView();
+}
+
+function importFile(file) {
+  file
+    .text()
+    .then((text) => {
+      const { headers, records } = csvToObjects(text);
+      const required = ["reported", "channel", "building", "unit", "what_they_said"];
+      const missingHeaders = required.filter((header) => !headers.includes(header));
+      const incompleteRows = records
+        .map((record, index) => ({ index: index + 2, record }))
+        .filter(({ record }) => required.some((header) => !String(record[header] || "").trim()))
+        .map(({ index }) => index);
+      if (missingHeaders.length) {
+        state.importPreview = {
+          valid: false,
+          fileName: file.name,
+          records: [],
+          message: `Missing required columns: ${missingHeaders.join(", ")}. Nothing was changed.`,
+        };
+      } else if (incompleteRows.length) {
+        state.importPreview = {
+          valid: false,
+          fileName: file.name,
+          records: [],
+          message: `Required information is blank on CSV row${incompleteRows.length === 1 ? "" : "s"} ${incompleteRows.slice(0, 10).join(", ")}. Nothing was changed.`,
+        };
+      } else {
+        const blankPriorities = records.filter((record) => !String(record.priority || "").trim()).length;
+        state.importPreview = {
+          valid: true,
+          fileName: file.name,
+          records,
+          message: `${records.length} rows passed the check. ${blankPriorities} row${blankPriorities === 1 ? "" : "s"} will appear as “Needs review.” The current workspace has not changed yet.`,
+        };
+      }
+      renderActiveView();
+    })
+    .catch(() => {
+      state.importPreview = { valid: false, fileName: file.name, records: [], message: "The browser could not read this file. Nothing was changed." };
+      renderActiveView();
+    });
+}
+
+async function applyImport() {
+  if (!state.importPreview?.valid) return;
+  const importedJobs = state.importPreview.records.map(normalizeJob);
+  await replaceDatabase(importedJobs);
+  state.importPreview = null;
+  renderActiveView();
+  showToast("CSV is now shared", "All valid rows were saved to the shared demo database. Blank priorities remain visible as Needs review.");
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function downloadCsv() {
+  const headers = [
+    "req",
+    "reported",
+    "channel",
+    "building",
+    "unit",
+    "tenant",
+    "what_they_said",
+    "type",
+    "tenant_said_urgent",
+    "priority",
+    "landlord",
+    "quote",
+    "landlord_ok",
+    "gus_visits",
+    "next_visit",
+    "notice_sent",
+    "done",
+    "notes",
+    "pets",
+    "access_permission",
+  ];
+  const lines = [
+    headers.join(","),
+    ...state.jobs.map((job) =>
+      [
+        job.id,
+        job.reported,
+        job.channel,
+        job.building,
+        job.unit,
+        job.tenant,
+        job.what,
+        job.type,
+        job.tenantUrgent,
+        job.priority,
+        job.landlord,
+        job.quote,
+        job.landlordOk,
+        job.visits,
+        job.nextVisit,
+        job.noticeSent,
+        job.done,
+        job.notes,
+        job.pets,
+        job.accessPermission,
+      ]
+        .map(csvCell)
+        .join(","),
+    ),
+  ];
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "kestrel-repair-workspace.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast("CSV prepared", "The current shared demo data was downloaded.");
+}
+
+function showToast(title, message, type = "success") {
+  const region = document.querySelector(".toast-region");
+  const toast = document.createElement("div");
+  toast.className = `toast ${type === "error" ? "error" : ""}`;
+  toast.innerHTML = `<span aria-hidden="true">${type === "error" ? "!" : "✓"}</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(message)}</p></div>`;
+  region.appendChild(toast);
+  setTimeout(() => toast.remove(), 4800);
+}
+
+function switchView(view) {
+  if (!viewTitles[view]) return;
+  state.activeView = view;
+  state.lastReply = null;
+  document.querySelector(".sidebar")?.classList.remove("open");
+  renderActiveView();
+  if (view === "requests") renderQueueTable();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+document.addEventListener("click", async (event) => {
+  if (event.target.classList.contains("modal-backdrop")) {
+    closeModal();
+    return;
+  }
+  const button = event.target.closest("button");
+  if (!button) return;
+  const view = button.dataset.view;
+  const action = button.dataset.action;
+  if (view) {
+    switchView(view);
+    return;
+  }
+  if (!action) return;
+
+  if (action === "new-request") openNewRequest();
+  if (action === "close-modal") {
+    closeModal();
+  }
+  if (action === "view-job") openJob(button.dataset.id);
+  if (action === "review-duplicate") openDuplicateReview(button.dataset.id);
+  if (action === "merge-group") {
+    try {
+      await mergeGroup(button.dataset.id);
+    } catch (error) {
+      showToast("Could not save the merge", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (action === "schedule-job") {
+    state.selectedJobId = String(button.dataset.id);
+    closeModal();
+    switchView("visits");
+  }
+  if (action === "owner-brief") ownerBrief(button.dataset.id);
+  if (action === "owner-decision") ownerDecision(button.dataset.id);
+  if (action === "filter-duplicates") {
+    state.statusFilter = "duplicate";
+    renderActiveView();
+    renderQueueTable();
+  }
+  if (action === "another-tenant-report") {
+    state.tenantReceipt = null;
+    renderActiveView();
+  }
+  if (action === "tenant-reply") {
+    try {
+      await handleTenantReply(button.dataset.reply);
+    } catch (error) {
+      showToast("Could not save the tenant reply", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (action === "apply-import") {
+    try {
+      await applyImport();
+    } catch (error) {
+      showToast("Could not import the CSV", error.message || "The shared data was not replaced.", "error");
+    }
+  }
+  if (action === "download-csv") downloadCsv();
+  if (action === "reset-data") {
+    try {
+      const suppliedJobs = await readSuppliedJobs();
+      await replaceDatabase(suppliedJobs);
+      state.importPreview = null;
+      state.tenantReceipt = null;
+      state.selectedJobId = null;
+      state.lastReply = null;
+      renderActiveView();
+      showToast("Supplied records restored", "The shared demo database was reset to the supplied CSV.");
+    } catch (error) {
+      showToast("Could not reset the shared data", error.message || "Check the database connection.", "error");
+    }
+  }
+});
+
+document.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if (form.id === "office-request-form") {
+    try {
+      const job = await addRequest(formValues(form));
+      const matches = duplicateGroup(job).length - 1;
+      closeModal();
+      switchView("requests");
+      showToast("Request entered once", matches > 0 ? `${matches} possible open match${matches === 1 ? "" : "es"} flagged for Kofi.` : "It is visible as Needs review until Kofi assesses priority.");
+    } catch (error) {
+      showToast("Could not save the request", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (form.id === "tenant-report-form") {
+    try {
+      const job = await addRequest(formValues(form), "web form");
+      state.tenantReceipt = job.id;
+      renderActiveView();
+    } catch (error) {
+      showToast("Could not send the request", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (form.id === "schedule-form") {
+    try {
+      await scheduleSelectedJob();
+    } catch (error) {
+      showToast("Could not save the schedule", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (form.id === "owner-decision-form") {
+    const job = state.jobs.find((item) => item.id === form.dataset.id);
+    if (!job) return;
+    const values = formValues(form);
+    const date = displayDate(values.date);
+    const asked = ownerAskedDate(job);
+    const askedCopy = asked ? `asked ${String(asked.getMonth() + 1).padStart(2, "0")}-${String(asked.getDate()).padStart(2, "0")}` : "approval";
+    job.landlordOk =
+      values.decision === "approved"
+        ? `${askedCopy}, OK ${values.date.slice(5)}`
+        : values.decision === "declined"
+          ? `${askedCopy}, declined ${values.date.slice(5)}`
+          : `${askedCopy}, no reply after Marie call ${values.date.slice(5)}`;
+    if (values.note) job.notes = [job.notes, `${date}: ${values.note}`].filter(Boolean).join(" | ");
+    try {
+      await saveWorkspace([job]);
+      closeModal();
+      renderActiveView();
+      showToast("Owner result saved on the job", "No second list or Marie data-entry task was created.");
+    } catch (error) {
+      showToast("Could not save the owner result", error.message || "Check the shared database connection.", "error");
+    }
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.id === "queue-search") {
+    state.search = event.target.value;
+    renderQueueTable();
+  }
+  if (["visit-date", "visit-time", "visit-window", "notice-time"].includes(event.target.id)) {
+    if (event.target.id === "visit-date") state.scheduleDraft.date = event.target.value;
+    if (event.target.id === "visit-time") state.scheduleDraft.time = event.target.value;
+    if (event.target.id === "visit-window") state.scheduleDraft.window = event.target.value;
+    if (event.target.id === "notice-time") state.scheduleDraft.notice = event.target.value;
+    const job = state.jobs.find((item) => item.id === state.selectedJobId);
+    const noticeBox = document.querySelector("#notice-check");
+    const tenantPreview = document.querySelector("#tenant-preview");
+    const gusPreview = document.querySelector("#gus-preview");
+    if (noticeBox) {
+      const notice = scheduleNoticeStatus();
+      noticeBox.classList.toggle("valid", notice.valid);
+      noticeBox.innerHTML = `<span aria-hidden="true">${notice.valid ? "✓" : "!"}</span><div><strong>${escapeHtml(notice.title)}</strong><p>${escapeHtml(notice.copy)}</p></div>`;
+    }
+    if (job && tenantPreview && gusPreview) {
+      const preview = messagePreview(job);
+      tenantPreview.textContent = preview.tenant;
+      gusPreview.textContent = preview.gus;
+    }
+  }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id === "queue-filter") {
+    state.statusFilter = event.target.value;
+    renderQueueTable();
+  }
+  if (event.target.id === "schedule-job-select") {
+    state.selectedJobId = event.target.value;
+    state.lastReply = null;
+    renderActiveView();
+  }
+  if (event.target.id === "csv-input") {
+    const file = event.target.files?.[0];
+    if (file) importFile(file);
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeModal();
+});
+
+document.addEventListener("DOMContentLoaded", async () => {
+  renderShell();
+  document.querySelector(".mobile-menu").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
+  try {
+    await loadDatabaseData();
+  } catch (error) {
+    state.jobs = await readSuppliedJobs();
+    state.databaseReady = false;
+    state.sourceLabel = "Shared database unavailable · changes will not save";
+    showToast("Shared database unavailable", error.message || "The app is showing read-only demonstration data.", "error");
+  }
+  renderActiveView();
+  if (state.activeView === "requests") renderQueueTable();
+  subscribeToDatabase();
+});

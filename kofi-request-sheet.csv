@@ -1,0 +1,121 @@
+req,reported,channel,building,unit,tenant,what_they_said,type,tenant_said_urgent,priority,landlord,quote,landlord_ok,gus_visits,next_visit,notice_sent,done,notes
+1,2026-08-03 06:39,email,11 Gannet Crt,2,Cole Dube,bathroom tap handle is loose and drips,plumbing,,normal,Ruth Ellsworth,,,08-05 fixed,,2026-08-04,2026-08-05,
+2,2026-08-04 14:11,text-to-Gus,22 Pinehill Dr,2,Ida (per Gus),front door lock is really stiff,door/lock,,normal,Roland Fougere,,,"08-05 dog, couldn't go in; 08-10 fixed",,2026-08-07,2026-08-10,
+3,2026-08-04 16:01,email,118 Elmridge Ave,3,Aaron Uhlman,URGENT black spots on the bathroom ceiling,mould/damp,yes,normal,Ken Oickle,,,08-07 fixed,,2026-08-06,2026-08-07,
+4,2026-08-06 14:48,phone,64 Ferry Rd,8,Reggie Dares,toilet keeps running all night,plumbing,,normal,Bruno Castellano,,,08-28 no one home; 09-03 fixed,,2026-09-02,2026-09-03,
+5,2026-08-06 20:09,email,6 Maplecrest Rd,1,Keisha Ahn,kitchen tap won't stop dripping,plumbing,,normal,Lorraine Gillis,,,08-26 no one home; 08-27 no one home; 08-31 fixed,,2026-08-28,2026-08-31,
+6,2026-08-08 18:52,email,41 Harlow St,5,Irene Eisner,urgent!! dryer runs but clothes stay wet,appliance,yes,normal,Helen Marsh,,,08-11 fixed,,2026-08-10,2026-08-11,
+7,2026-08-08 20:09,email,27 Willowdale Ave,9,June Burke,closet door came off its track,door/lock,,normal,Mei Lin Zhou,,,08-10 fixed,,2026-08-08,2026-08-10,
+8,2026-08-09 02:15,phone,64 Ferry Rd,8,Reggie Dares,URGENT water coming through my kitchen ceiling from upstairs,water coming in,yes,emergency,Bruno Castellano,,,"08-09 on call, fixed",,,2026-08-09,
+9,2026-08-09 21:17,email,200 Brookhaven Dr,4,Elif Eisner,PLEASE HELP ASAP outlet in the kitchen stopped working,electrical,yes,normal,Lorraine Gillis,,,08-12 fixed,,2026-08-11,2026-08-12,
+10,2026-08-10 14:11,text-to-Gus,52 Seabright Ave,5,Blair (per Gus),bathroom fan stopped,electrical,,normal,Ruth Ellsworth,,,08-21 no one home; 09-02 fixed,,2026-09-01,2026-09-02,
+11,2026-08-13 15:20,phone,11 Gannet Crt,1,Darnell Sawler,Urgent: hallway light keeps flickering,electrical,yes,normal,Ruth Ellsworth,,,08-24 no one home; 09-10 fixed,,2026-09-09,2026-09-10,
+12,2026-08-18 11:02,text-to-Gus,88 Rosebank St,5,Uri (per Gus),bathroom fan stopped,electrical,,normal,Simone Arceneaux,,,08-20 no one home; 08-24 no one home; 08-26 fixed,,2026-08-25,2026-08-26,
+13,2026-08-18 13:11,text-to-Gus,9 Sandpiper Lane,5,Rae (per Gus),URGENT water sitting in the bottom of the dishwasher,appliance,yes,normal,Gordon Fairbanks,,,08-20 fixed,,2026-08-19,2026-08-20,
+14,2026-08-20 19:49,voicemail,118 Elmridge Ave,5,Irene Ortiz,kitchen tap won't stop dripping,plumbing,,normal,Ken Oickle,,,08-28 fixed,,2026-08-27,2026-08-28,
+15,2026-08-21 09:28,email,118 Elmridge Ave,3,Aaron Uhlman,"URGENT this is happening again, black spots on the bathroom ceiling",mould/damp,yes,normal,Ken Oickle,,,08-26 fixed,,2026-08-25,2026-08-26,
+16,2026-08-21 23:28,email,64 Ferry Rd,8,Reggie Dares,nobody's come about the toilet running,plumbing,,normal,Bruno Castellano,,,,,,,
+17,2026-08-22 23:10,phone,5 Larch St,4,Herb Tingley,"PLEASE HELP ASAP locked out, keys inside",lockout,yes,emergency,Alana Drummond,,,"08-22 on call, fixed",,,2026-08-22,
+18,2026-08-24 20:14,voicemail,118 Elmridge Ave,12,Gail Joudrey,front door lock is really stiff,door/lock,,normal,Ken Oickle,,,08-27 fixed,,2026-08-26,2026-08-27,
+19,2026-08-29 19:14,voicemail,200 Brookhaven Dr,7,Noel Himmelman,apartment door won't latch properly,door/lock,,normal,Lorraine Gillis,,,"08-31 no one home; 09-01 dog, couldn't go in; 09-03 no one home; 09-07 fixed",,2026-09-04,2026-09-07,
+20,2026-08-29 20:49,voicemail,3 Quarry Lane,3,Olu Eisner,hallway light keeps flickering,electrical,,normal,Bruno Castellano,,,09-02 no one home; 09-16 tenant not expecting me; 09-21 fixed,,2026-09-18,2026-09-21,
+21,2026-08-30 06:01,email,15 Tidewater Crt,8,Joel Zwicker,PLEASE HELP ASAP closet door came off its track,door/lock,yes,normal,Gordon Fairbanks,,,09-01 no one home; 09-10 fixed,,2026-09-09,2026-09-10,
+22,2026-08-30 18:09,email,74 Birchview Dr,2,Gwen Vienneau,URGENT kitchen tap won't stop dripping,plumbing,yes,normal,Tomasz Wrobel,,,"09-04 dog, couldn't go in; 09-21 no one home; 09-23 no one home; 09-25 fixed",,2026-09-24,2026-09-25,
+23,2026-09-02 15:55,phone,22 Pinehill Dr,7,Alicia Joudrey,water sitting in the bottom of the dishwasher,appliance,,normal,Roland Fougere,,,09-15 fixed,,2026-09-14,2026-09-15,
+24,2026-09-03 10:30,phone,7 Alder Cres,5,Sami Gaudet,"no hot water this morning, only lukewarm",plumbing,,normal,Helen Marsh,780,"asked 09-08, OK 09-12","09-08 in, quoted $780; 09-22 fixed",,2026-09-18,2026-09-22,
+25,2026-09-04 11:17,email,5 Larch St,2,Wes Tingley,black spots on the bathroom ceiling,mould/damp,,normal,Alana Drummond,,,09-07 fixed,,2026-09-04,2026-09-07,
+26,2026-09-05 13:02,text-to-Gus,15 Tidewater Crt,8,Joel Zwicker,urgent!! calling again about the closet door off track,door/lock,yes,normal,Gordon Fairbanks,,,,,,,
+27,2026-09-05 19:40,phone,33 Fernhill Rd,2,Morgan Burke,URGENT no power in the whole apartment,no power,yes,emergency,Deborah MacPhee,,,"09-05 on call, fixed",,,2026-09-05,
+28,2026-09-06 20:39,email,15 Tidewater Crt,4,Darnell Hebb,cold air coming in around the living room window,window,,normal,Gordon Fairbanks,,,09-09 tenant not expecting me; 09-11 no one home; 09-16 fixed,,2026-09-15,2026-09-16,
+29,2026-09-08 07:17,email,41 Kinsale Ave,3,Leon Petrov,bathroom tap handle is loose and drips,plumbing,,normal,Dev Raghunathan,,,09-10 no one home; 09-16 fixed,,2026-09-15,2026-09-16,
+30,2026-09-08 18:49,voicemail,74 Birchview Dr,2,Gwen Vienneau,urgent!! following up on the kitchen tap dripping,plumbing,yes,normal,Tomasz Wrobel,,,,,,,
+31,2026-09-10 09:17,email,33 Fernhill Rd,7,Zara Schofield,thermostat doesn't do anything when I turn it up,heat,,normal,Deborah MacPhee,,,"09-18 tenant not expecting me; 09-21 dog, couldn't go in; 09-22 no one home; 09-24 fixed",,2026-09-23,2026-09-24,sent the letter after
+32,2026-09-11 12:39,email,74 Birchview Dr,2,Gwen Vienneau,PLEASE HELP ASAP cold air coming in around the living room window,window,yes,normal,Tomasz Wrobel,,,09-21 no one home; 10-08 fixed,,2026-10-07,2026-10-08,
+33,2026-09-12 11:52,email,200 Brookhaven Dr,3,Pearl Eisner,bathtub drains really slowly,plumbing,,normal,Lorraine Gillis,,,09-16 tenant not expecting me; 09-18 fixed,,2026-09-17,2026-09-18,sent the letter after
+34,2026-09-12 13:17,email,12 Cove St,2,Cole Mensah-Ward,big front burner doesn't heat,appliance,,normal,Dev Raghunathan,,,09-14 no one home; 09-16 fixed,,2026-09-15,2026-09-16,
+35,2026-09-12 19:46,text-to-Gus,3 Quarry Lane,1,Bea Naugler,toilet keeps running all night,plumbing,,normal,Bruno Castellano,,,09-17 no one home; 09-18 no one home; 09-22 fixed,,2026-09-21,2026-09-22,
+36,2026-09-12 20:14,voicemail,41 Kinsale Ave,4,Theresa Tingley,ants in the kitchen again,pests,,normal,Dev Raghunathan,,,09-21 no one home; 10-02 fixed,,2026-10-01,2026-10-02,
+37,2026-09-13 08:14,voicemail,19 Ochre St,4,Darnell MacDonald,water leaking where the shower meets the wall,plumbing,,normal,Victor Nakamura,,,09-14 no one home; 09-18 fixed,,2026-09-17,2026-09-18,
+38,2026-09-14 22:01,email,52 Seabright Ave,6,Tamsin Theriault,cold air coming in around the living room window,window,,normal,Ruth Ellsworth,,,09-22 no one home; 10-13 fixed,,2026-10-12,2026-10-13,
+39,2026-09-17 10:52,email,64 Ferry Rd,6,Fern Eisner,two burners don't work,appliance,,normal,Bruno Castellano,340,"asked 09-21, OK 09-24","09-21 in, quoted $340; 09-30 fixed",,2026-09-28,2026-09-30,
+40,2026-09-18 14:20,phone,200 Brookhaven Dr,1,Herb Hebb,fridge light is out,appliance,,normal,Lorraine Gillis,,,09-28 no one home; 10-01 no one home; 10-08 fixed,,2026-10-07,2026-10-08,
+41,2026-09-18 22:44,email,22 Pinehill Dr,7,Alicia Joudrey,"it's back, water sitting in the bottom of the dishwasher",appliance,,normal,Roland Fougere,,,09-21 fixed,,2026-09-18,2026-09-21,
+42,2026-09-19 18:37,voicemail,6 Maplecrest Rd,1,Keisha Ahn,bathroom fan stopped,electrical,,normal,Lorraine Gillis,,,"09-28 dog, couldn't go in; 10-09 fixed",,2026-10-08,2026-10-09,
+43,2026-09-22 20:37,voicemail,15 Tidewater Crt,8,Joel Zwicker,bedroom window won't lock,window,,normal,Gordon Fairbanks,,,10-02 no one home; 10-14 fixed,,2026-10-13,2026-10-14,
+44,2026-09-26 07:26,voicemail,5 Larch St,5,Dale Tingley,Urgent: hallway light keeps flickering,electrical,yes,normal,Alana Drummond,,,09-30 no one home; 10-09 no one home; 10-16 fixed,,2026-10-15,2026-10-16,
+45,2026-09-26 21:05,phone,52 Seabright Ave,7,Gwen Publicover,URGENT rain pouring in around the window,water coming in,yes,emergency,Ruth Ellsworth,,,"09-26 on call, fixed",,,2026-09-26,
+46,2026-09-27 10:28,email,9 Sandpiper Lane,2,Ivy Bhatt,fridge light is out,appliance,,normal,Gordon Fairbanks,,,09-28 tenant not expecting me; 09-30 fixed,,2026-09-29,2026-09-30,
+47,2026-09-28 12:00,phone,118 Elmridge Ave,2,Herb Publicover,outlet in the kitchen stopped working,electrical,,normal,Ken Oickle,,,"09-29 dog, couldn't go in; 10-01 dog, couldn't go in; 10-02 dog, couldn't go in; 10-08 fixed",,2026-10-07,2026-10-08,
+48,2026-09-28 17:03,voicemail,15 Tidewater Crt,2,Gail Kaiser,big front burner doesn't heat,appliance,,normal,Gordon Fairbanks,,,"09-30 dog, couldn't go in; 10-05 tenant not expecting me; 10-14 fixed",,2026-10-13,2026-10-14,sent the letter after
+49,2026-09-28 22:17,email,41 Kinsale Ave,4,Theresa Tingley,nobody's come about the ants,pests,,normal,Dev Raghunathan,,,,,,,same as before?
+50,2026-09-29 10:30,phone,9 Juniper Lane,3,Earl Langille,bathroom fan stopped and it buzzes,electrical,,normal,Patricia Sampson,520,"asked 10-02, no reply (chased 10-09, 10-23, 11-13)","10-01 in, quoted $520",,,,waiting on Sampson
+51,2026-09-29 14:11,text-to-Gus,9 Sandpiper Lane,11,Pat Okonkwo,urgent!! water leaking where the shower meets the wall,plumbing,yes,normal,Gordon Fairbanks,,,10-01 no one home; 10-06 no one home; 10-09 fixed,,2026-10-08,2026-10-09,
+52,2026-09-29 17:44,email,118 Elmridge Ave,8,Nell Theriault,"bedroom heater isn't working, rest of the place is fine",heat,,normal,Ken Oickle,,,10-12 no one home; 10-16 no one home; 10-23 fixed,,2026-10-22,2026-10-23,
+53,2026-10-01 13:48,phone,19 Ochre St,8,Alicia Kenny,kitchen cabinet door fell off,other,,normal,Victor Nakamura,,,10-02 tenant not expecting me; 10-05 no one home; 10-06 no one home; 10-08 fixed,,2026-10-07,2026-10-08,sent the letter after
+54,2026-10-01 23:39,email,118 Elmridge Ave,11,Rae Benoit,dishwasher full of water,appliance,,normal,Ken Oickle,410,"asked 10-06, OK 10-11","10-06 in, quoted $410; 10-20 fixed",,2026-10-16,2026-10-20,
+55,2026-10-05 17:03,voicemail,118 Elmridge Ave,2,Herb Publicover,following up on the outlet dead,electrical,,normal,Ken Oickle,,,,,,,same as before?
+56,2026-10-06 13:46,text-to-Gus,88 Rosebank St,10,Bea (per Gus),bedroom window won't lock,window,,normal,Simone Arceneaux,,,10-15 tenant not expecting me; 10-23 fixed,,2026-10-22,2026-10-23,sent the letter after
+57,2026-10-06 22:40,email,27 Willowdale Ave,3,Janet Parris,"URGENT no heat at all, it's freezing",no heat,yes,emergency,Mei Lin Zhou,,,10-07 fixed,,,2026-10-07,"came by email at 10:40 PM, saw it at 9 next morning"
+58,2026-10-09 10:30,phone,88 Rosebank St,8,Dee MacDonald,"window cracked right across, wind coming through",window,,normal,Simone Arceneaux,650,"asked 10-14, OK 10-18","10-14 in, quoted $650; 10-30 fixed",,2026-10-28,2026-10-30,taped it till the glass came
+59,2026-10-09 13:11,text-to-Gus,74 Birchview Dr,5,Sunil (per Gus),water leaking where the shower meets the wall,plumbing,,normal,Tomasz Wrobel,,,10-13 fixed,,2026-10-12,2026-10-13,
+60,2026-10-11 08:37,voicemail,15 Tidewater Crt,1,Sunil Abbott,kitchen tap won't stop dripping,plumbing,,normal,Gordon Fairbanks,,,"10-14 no one home; 10-16 dog, couldn't go in; 10-20 fixed",,2026-10-19,2026-10-20,
+61,2026-10-12 09:02,text-to-Gus,9 Sandpiper Lane,5,Rae Mosher,bathroom tap handle is loose and drips,plumbing,,normal,Gordon Fairbanks,,,10-16 fixed,,2026-10-15,2026-10-16,
+62,2026-10-12 18:28,email,9 Sandpiper Lane,2,Ivy Bhatt,"it started again, fridge light is out",appliance,,normal,Gordon Fairbanks,,,10-14 no one home; 10-16 fixed,,2026-10-15,2026-10-16,back again
+63,2026-10-13 23:50,email,64 Ferry Rd,2,Kayla Bent,URGENT tap dripping ALL NIGHT can't sleep,plumbing,yes,normal,Bruno Castellano,,,"10-14 dog, couldn't go in; 10-15 dog, couldn't go in; 10-16 no one home; 10-20 fixed",,2026-10-19,2026-10-20,
+64,2026-10-14 21:52,email,74 Birchview Dr,3,Rae Dube,hallway light keeps flickering,electrical,,normal,Tomasz Wrobel,,,11-10 tenant not expecting me; 11-13 fixed,,2026-11-12,2026-11-13,sent the letter after
+65,2026-10-15 22:17,email,22 Pinehill Dr,7,Alicia Joudrey,two of my heaters don't come on,heat,,normal,Roland Fougere,380,"asked 10-20, no reply (chased 10-27, 11-10)","10-19 in, quoted $380",,,,waiting on Fougere. Lent a space heater
+66,2026-10-16 08:49,voicemail,118 Elmridge Ave,10,Ellis Robar,toilet keeps running all night,plumbing,,normal,Ken Oickle,,,11-04 no one home; 11-09 fixed,,2026-11-06,2026-11-09,
+67,2026-10-16 19:28,email,118 Elmridge Ave,10,Ellis Robar,URGENT black spots on the bathroom ceiling,mould/damp,yes,normal,Ken Oickle,,,10-19 no one home; 10-21 no one home; 10-26 fixed,,2026-10-23,2026-10-26,
+68,2026-10-17 06:50,phone,15 Tidewater Crt,5,Irene Sutherland,"PLEASE HELP ASAP furnace off, no heat",no heat,yes,emergency,Gordon Fairbanks,,,"10-17 on call, fixed",,,2026-10-17,
+69,2026-10-17 18:11,text-to-Gus,200 Brookhaven Dr,6,Lorna (per Gus),outlet in the kitchen stopped working,electrical,,normal,Lorraine Gillis,,,10-21 fixed,,2026-10-20,2026-10-21,
+70,2026-10-18 08:28,email,3 Quarry Lane,5,Wanda Grant,closet door came off its track,door/lock,,normal,Bruno Castellano,,,10-20 no one home; 10-30 tenant not expecting me; 11-06 fixed,,2026-11-05,2026-11-06,sent the letter after
+71,2026-10-18 17:37,voicemail,200 Brookhaven Dr,2,Sunil Ahn,Urgent: big front burner doesn't heat,appliance,yes,normal,Lorraine Gillis,,,10-21 fixed,,2026-10-20,2026-10-21,
+72,2026-10-20 20:11,text-to-Gus,52 Seabright Ave,3,Norma Whynot,bathroom fan stopped,electrical,,normal,Ruth Ellsworth,,,"10-26 tenant not expecting me; 11-02 dog, couldn't go in; 11-10 fixed",,2026-11-09,2026-11-10,sent the letter after
+73,2026-10-21 07:49,voicemail,41 Kinsale Ave,1,Rose Uhlman,URGENT thermostat doesn't do anything when I turn it up,heat,yes,normal,Dev Raghunathan,,,10-22 tenant not expecting me; 10-26 fixed,,2026-10-23,2026-10-26,
+74,2026-10-23 17:26,voicemail,200 Brookhaven Dr,4,Elif Eisner,toilet rocks and leaks at the bottom,plumbing,,normal,Lorraine Gillis,320,"asked 10-28, OK 11-01","10-27 in, quoted $320; 11-06 fixed",,2026-11-04,2026-11-06,
+75,2026-10-24 20:03,voicemail,15 Tidewater Crt,1,Sunil Abbott,"it's back, kitchen tap won't stop dripping",plumbing,,normal,Gordon Fairbanks,,,11-18 no one home; 11-23 tenant not expecting me,,,,back again
+76,2026-10-26 13:00,phone,27 Willowdale Ave,9,June Burke,bedroom window won't lock,window,,normal,Mei Lin Zhou,,,10-27 no one home; 11-17 no one home; 11-25 fixed,,2026-11-24,2026-11-25,
+77,2026-10-26 15:58,text-to-Gus,19 Ochre St,8,Alicia Kenny,"it started again, kitchen cabinet door fell off",other,,normal,Victor Nakamura,,,10-30 fixed,,2026-10-29,2026-10-30,
+78,2026-10-27 11:55,phone,52 Seabright Ave,7,Gwen Publicover,urgent!! fridge light is out,appliance,yes,normal,Ruth Ellsworth,,,10-28 no one home; 11-03 no one home; 11-05 fixed,,2026-11-04,2026-11-05,
+79,2026-10-28 17:23,text-to-Gus,74 Birchview Dr,6,Herb (per Gus),kitchen tap won't stop dripping,plumbing,,normal,Tomasz Wrobel,,,10-29 no one home; 11-03 no one home; 11-13 fixed,,2026-11-12,2026-11-13,
+80,2026-10-28 21:14,voicemail,200 Brookhaven Dr,2,Sunil Ahn,"this is happening again, big front burner doesn't heat",appliance,,normal,Lorraine Gillis,,,"11-24 dog, couldn't go in",,,,
+81,2026-10-29 10:30,phone,27 Willowdale Ave,6,Ellis Lam,washer won't spin and smells like burning,appliance,,normal,Mei Lin Zhou,560,"asked 11-03, OK 11-07","11-03 in, quoted $560; 11-17 fixed",,2026-11-13,2026-11-17,
+82,2026-10-29 13:01,email,52 Seabright Ave,7,Gwen Publicover,urgent!! following up on the fridge light out,appliance,yes,normal,Ruth Ellsworth,,,,,,,same as before?
+83,2026-10-31 01:30,phone,74 Birchview Dr,1,Rose Parris,"urgent!! lock broke, can't get in",lockout,yes,emergency,Tomasz Wrobel,,,"10-31 on call, fixed",,,2026-10-31,
+84,2026-11-01 07:37,voicemail,64 Ferry Rd,4,Irene Ahn,front door lock is really stiff,door/lock,,normal,Bruno Castellano,,,11-04 no one home; 11-10 tenant not expecting me; 11-26 fixed,,2026-11-25,2026-11-26,sent the letter after
+85,2026-11-03 13:20,phone,9 Sandpiper Lane,8,Blair Yeo,URGENT outlet in the kitchen stopped working,electrical,yes,normal,Gordon Fairbanks,,,"11-06 dog, couldn't go in; 11-12 fixed",,2026-11-11,2026-11-12,
+86,2026-11-04 11:05,phone,11 Gannet Crt,5,Rose Levy,URGENT fridge light is out,appliance,yes,normal,Ruth Ellsworth,,,11-06 no one home; 11-10 no one home; 11-11 no one home; 11-13 fixed,,2026-11-12,2026-11-13,
+87,2026-11-04 14:39,email,41 Kinsale Ave,1,Rose Uhlman,"URGENT this is happening again, thermostat doesn't do anything when I turn it up",heat,yes,normal,Dev Raghunathan,,,11-18 tenant not expecting me,,,,
+88,2026-11-04 19:11,text-to-Gus,118 Elmridge Ave,10,Ellis Robar,Urgent: following up on the toilet running,plumbing,yes,normal,Ken Oickle,,,,,,,same as before?
+89,2026-11-07 18:20,phone,118 Elmridge Ave,4,Irene Benoit,PLEASE HELP ASAP water coming down the bathroom wall from upstairs,water coming in,yes,emergency,Ken Oickle,,,"11-07 on call, fixed",,,2026-11-07,
+90,2026-11-09 07:42,email,41 Harlow St,6,Tasha Morrison,"leak under my bathroom sink, dripping into the cabinet",plumbing,,normal,Helen Marsh,,,"11-13 no one home, left a note",,,,
+91,2026-11-09 08:58,text-to-Gus,200 Brookhaven Dr,8,Alicia Gaudet,ants in the kitchen again,pests,,normal,Lorraine Gillis,,,11-16 no one home; 11-20 fixed,,2026-11-19,2026-11-20,
+92,2026-11-10 07:37,voicemail,3 Quarry Lane,5,Wanda Grant,"same problem again, closet door came off its track",door/lock,,normal,Bruno Castellano,,,11-17 tenant not expecting me,,,,
+93,2026-11-12 10:30,phone,19 Ochre St,2,Alicia Yeo,"door frame split, door won't lock",door/lock,,normal,Victor Nakamura,470,"asked 11-16, OK 11-20","11-16 in, quoted $470",,,,parts ordered
+94,2026-11-12 11:05,phone,22 Pinehill Dr,7,Alicia Joudrey,"Urgent: still only the space heater, it's cold",heat,yes,normal,Roland Fougere,,,,,,,
+95,2026-11-12 20:11,text-to-Gus,64 Ferry Rd,1,Hal Hamm,kitchen tap won't stop dripping,plumbing,,normal,Bruno Castellano,,,11-13 no one home; 11-17 no one home; 11-19 fixed,,2026-11-18,2026-11-19,
+96,2026-11-13 11:39,email,19 Ochre St,6,Lyle Meisner,PLEASE HELP ASAP water leaking where the shower meets the wall,plumbing,yes,normal,Victor Nakamura,,,11-16 no one home; 11-17 no one home; 11-18 tenant not expecting me; 11-20 fixed,,2026-11-19,2026-11-20,
+97,2026-11-14 07:15,phone,9 Sandpiper Lane,10,Uri Benoit,PLEASE HELP ASAP no heat since last night,no heat,yes,emergency,Gordon Fairbanks,,,"11-14 on call, fixed",,,2026-11-14,
+98,2026-11-15 21:37,voicemail,64 Ferry Rd,1,Hal Hamm,still waiting about the kitchen tap dripping,plumbing,,normal,Bruno Castellano,,,,,,,
+99,2026-11-16 17:03,voicemail,19 Ochre St,6,Lyle Meisner,calling again about the shower leak at wall,plumbing,,normal,Victor Nakamura,,,,,,,same as before?
+100,2026-11-16 18:05,voicemail,41 Harlow St,6,Tasha Morrison,"calling again about my sink leak, bucket's filling up",plumbing,,normal,Helen Marsh,,,,,,,
+101,2026-11-17 07:39,email,9 Sandpiper Lane,8,Blair Yeo,"this is happening again, outlet in the kitchen stopped working",electrical,,normal,Gordon Fairbanks,,,11-20 tenant not expecting me; 11-23 no one home,,,,back again
+102,2026-11-17 15:44,email,3 Quarry Lane,1,Bea Naugler,range hood fan dead and the light sparks,appliance,,normal,Bruno Castellano,360,"asked 11-20, OK 11-25","11-20 in, quoted $360",,,,parts ordered
+103,2026-11-17 16:34,text-to-Gus,9 Sandpiper Lane,4,Chantal (per Gus),apartment door won't latch properly,door/lock,,normal,Gordon Fairbanks,,,11-20 no one home; 11-24 fixed,,2026-11-23,2026-11-24,
+104,2026-11-17 21:49,voicemail,52 Seabright Ave,7,Gwen Publicover,"this is happening again, fridge light is out",appliance,,normal,Ruth Ellsworth,,,11-24 fixed,,2026-11-23,2026-11-24,
+105,2026-11-18 21:16,email,9 Juniper Lane,3,Dianne Langille (for Earl Langille),"writing for Earl, fan still broken since September and it buzzes",electrical,,normal,Patricia Sampson,,,,,,,same as before?
+106,2026-11-19 10:30,phone,22 Pinehill Dr,4,Wendell Simms,"fridge isn't cold, food going off",appliance,,normal,Roland Fougere,450,"asked 11-24, no reply","11-23 in, quoted $450",,,,waiting on Fougere
+107,2026-11-20 13:55,phone,64 Ferry Rd,4,Irene Ahn,still waiting about the lock sticking,door/lock,,normal,Bruno Castellano,,,,,,,
+108,2026-11-20 14:05,phone,88 Rosebank St,3,Lucia Ferreira,closet door came off its track,door/lock,,normal,Simone Arceneaux,,,,2026-12-04 11:00,2026-11-27,,
+109,2026-11-21 12:52,email,52 Seabright Ave,3,Norma Whynot,"this is happening again, bathroom fan stopped",electrical,,normal,Ruth Ellsworth,,,11-23 no one home; 11-24 no one home,,,,
+110,2026-11-21 20:45,phone,6 Maplecrest Rd,3,Olu Zwicker,URGENT power's out in my place but not next door,no power,yes,emergency,Lorraine Gillis,,,"11-21 on call, fixed",,,2026-11-21,
+111,2026-11-23 10:20,phone,7 Alder Cres,2,Agnes Boudreau,"heater in the back bedroom is cold, the rest is warm",heat,,normal,Helen Marsh,,,,2026-12-04 09:30,2026-11-26,,
+112,2026-11-23 15:05,phone,118 Elmridge Ave,10,Ellis Robar,"this is happening again, toilet keeps running all night",plumbing,,normal,Ken Oickle,,,,,,,
+113,2026-11-23 20:02,email,41 Harlow St,6,Tasha Morrison,"sorry to bother you again, still leaking under the sink",plumbing,,normal,Helen Marsh,,,,,,,
+114,2026-11-24 21:14,text-to-Gus,12 Cove St,5,Jordan (per Gus),urgent!! kitchen tap dripping nonstop,plumbing,yes,normal,Dev Raghunathan,,,,2026-12-04 08:30,,,
+115,2026-11-25 14:46,text-to-Gus,9 Sandpiper Lane,8,Blair Yeo,"bedroom heater isn't working, rest of the place is fine",heat,,normal,Gordon Fairbanks,,,,,,,
+116,2026-11-25 19:37,voicemail,118 Elmridge Ave,9,Ahmed Nasser,bathroom fan is making a grinding noise and then stops,electrical,,normal,Ken Oickle,,,,2026-12-04 13:30,,,
+117,2026-11-26 08:44,email,27 Willowdale Ave,8,Reggie Whynot,"black spots on the bathroom ceiling, getting bigger",mould/damp,,normal,Mei Lin Zhou,,,,2026-12-07 10:30,,,
+118,2026-11-26 20:03,voicemail,33 Fernhill Rd,7,Zara Schofield,toilet keeps running all night,plumbing,,normal,Deborah MacPhee,,,,,,,
+119,2026-11-26 22:09,email,5 Larch St,2,Wes Tingley,bedroom window won't lock,window,,normal,Alana Drummond,,,,2026-12-07 09:00,,,
+120,2026-11-27 21:26,voicemail,88 Rosebank St,1,Noel Ahn,apartment door won't latch properly,door/lock,,normal,Simone Arceneaux,,,,,,,
