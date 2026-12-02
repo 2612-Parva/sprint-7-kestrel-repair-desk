@@ -45,7 +45,25 @@ body {
 }
 
 .booting {
-  opacity: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+}
+
+.boot-screen {
+  display: grid;
+  gap: 0.3rem;
+  padding: 2rem;
+  text-align: center;
+}
+
+.boot-screen strong {
+  color: var(--navy);
+  font-size: 1.25rem;
+}
+
+.boot-screen span {
+  color: var(--muted);
 }
 
 button,
@@ -335,6 +353,19 @@ p {
   background: white;
 }
 
+.nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: none;
+  border: 0;
+  background: rgb(7 26 19 / 45%);
+}
+
+.nav-backdrop.open {
+  display: block;
+}
+
 .eyebrow {
   margin-bottom: 4px;
   color: #73827a;
@@ -349,6 +380,17 @@ p {
   align-items: center;
   gap: 9px;
   margin-left: auto;
+}
+
+.access-pill {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #f7f9f8;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 850;
+  text-transform: uppercase;
 }
 
 .data-state {
@@ -1499,6 +1541,73 @@ tbody tr:hover {
   gap: 18px;
 }
 
+.backup-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f9fbfa;
+}
+
+.backup-icon,
+.access-lock {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--forest-soft);
+  color: var(--forest);
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+
+.backup-card strong,
+.backup-card span {
+  display: block;
+}
+
+.backup-card strong {
+  font-size: 0.82rem;
+}
+
+.backup-card span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.access-panel {
+  max-width: 680px;
+  margin: 36px auto;
+  padding: 34px;
+  text-align: center;
+}
+
+.access-panel .access-lock {
+  margin: 0 auto 15px;
+}
+
+.access-panel > p:not(.eyebrow) {
+  max-width: 540px;
+  margin-right: auto;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.access-panel .access-help {
+  margin-top: 17px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--blue-soft);
+  color: #355a6c;
+  font-size: 0.72rem;
+}
+
 .drop-zone {
   display: grid;
   min-height: 210px;
@@ -1849,8 +1958,100 @@ tbody tr:hover {
     text-align: left;
   }
 
-  table {
-    min-width: 830px;
+  .table-wrap {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .table-wrap table,
+  .table-wrap tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .table-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .table-wrap tbody {
+    display: grid;
+    gap: 11px;
+  }
+
+  .table-wrap tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .table-wrap tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .queue-id {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .table-wrap .stage-cell {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .table-wrap .job-cell,
+  .table-wrap .next-cell,
+  .table-wrap .queue-action {
+    grid-column: 1 / -1;
+  }
+
+  .table-wrap .job-cell {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .table-wrap .age-cell {
+    min-width: 0;
+  }
+
+  .table-wrap .next-cell {
+    max-width: none;
+    padding: 10px 0;
+    border-top: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .table-wrap .next-cell::before {
+    color: var(--muted);
+    font-weight: 800;
+    content: "Next action: ";
+  }
+
+  .table-wrap .row-actions,
+  .table-wrap .row-actions button {
+    width: 100%;
+  }
+
+  .backup-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .backup-card .button {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 
   .form-grid,

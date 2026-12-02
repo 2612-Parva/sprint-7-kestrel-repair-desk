@@ -2,6 +2,7 @@ const SOURCE_FILE = "kofi-request-sheet.csv";
 const SUPABASE_URL = "https://hzppgiusaxrnnasiwmfy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lHh--_GW_D9ghuyM-y2AAw_X7UJJv14";
 const database = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const DEMO_ACCESS_TOKEN = new URLSearchParams(window.location.search).get("access") || "";
 
 const viewTitles = {
   overview: "Repair overview",
@@ -9,7 +10,7 @@ const viewTitles = {
   tenant: "Report a repair",
   visits: "Visit planning",
   approvals: "Owner approvals",
-  data: "Data and export",
+  data: "Data backup",
 };
 
 const state = {
@@ -17,12 +18,15 @@ const state = {
   jobs: [],
   sourceLabel: "Connecting to shared database…",
   databaseReady: false,
+  canEdit: false,
   saving: false,
+  formDirty: false,
+  deferredRender: false,
+  modalReturnFocus: null,
   search: "",
   statusFilter: "all",
   selectedJobId: null,
   tenantReceipt: null,
-  importPreview: null,
   scheduleDraft: {
     date: "2026-12-04",
     time: "10:00",
@@ -184,6 +188,11 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function displayJobId(value) {
+  const id = String(value || "");
+  return id.startsWith("R-") && id.length > 12 ? `R-${id.slice(2, 10).toUpperCase()}` : id;
+}
+
 function parseCsv(text) {
   const rows = [];
   let row = [];
@@ -231,7 +240,7 @@ function csvToObjects(text) {
 
 function normalizeJob(row, index = 0) {
   return {
-    id: String(row.req || row.id || `new-${Date.now()}-${index}`),
+    id: String(row.req || row.id || ""),
     reported: row.reported || "",
     channel: row.channel || "",
     building: row.building || row.address || "",
@@ -278,7 +287,7 @@ async function readSuppliedJobs() {
 
 function jobToDatabaseRow(job) {
   return {
-    id: String(job.id),
+    id: job.id ? String(job.id) : null,
     reported: job.reported || new Date().toISOString(),
     channel: job.channel || "not recorded",
     building: job.building || "Not recorded",
@@ -299,65 +308,66 @@ function jobToDatabaseRow(job) {
     pets: job.pets || "",
     access_permission: job.accessPermission || "",
     merged_into: job.mergedInto || null,
-    source_reports: job.sourceReports?.length ? job.sourceReports.map(String) : [String(job.id)],
+    source_reports: job.sourceReports?.length
+      ? job.sourceReports.map(String).filter(Boolean)
+      : job.id
+        ? [String(job.id)]
+        : [],
     visit_time: job.visitTime || "",
     tenant_status: job.tenantStatus || "",
     duplicate_reviewed: Boolean(job.duplicateReviewed),
   };
 }
 
-async function seedDatabase() {
-  const suppliedJobs = await readSuppliedJobs();
-  const { error } = await database.from("repairs").upsert(suppliedJobs.map(jobToDatabaseRow), {
-    onConflict: "id",
+async function checkDemoAccess() {
+  if (!DEMO_ACCESS_TOKEN) return false;
+  const { data, error } = await database.rpc("demo_has_access", {
+    access_token: DEMO_ACCESS_TOKEN,
   });
-  if (error) throw error;
+  if (error) return false;
+  return data === true;
 }
 
-async function loadDatabaseData({ seedIfEmpty = true } = {}) {
-  let { data, error } = await database.from("repairs").select("*").order("reported", { ascending: true });
+async function loadDatabaseData() {
+  const { data, error } = await database.from("repairs").select("*").order("reported", { ascending: true });
   if (error) throw error;
-  if (!data.length && seedIfEmpty) {
-    await seedDatabase();
-    const result = await database.from("repairs").select("*").order("reported", { ascending: true });
-    if (result.error) throw result.error;
-    data = result.data;
-  }
   state.jobs = data.map(normalizeJob);
   state.databaseReady = true;
-  state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
+  state.sourceLabel = `Shared database · ${state.jobs.length} rows · ${state.canEdit ? "private edit" : "read only"}`;
 }
 
 async function saveWorkspace(jobs = state.jobs) {
+  if (!state.canEdit) throw new Error("Open the private Friday link to make changes.");
   const records = Array.isArray(jobs) ? jobs : [jobs];
   state.saving = true;
   try {
-    const { error } = await database.from("repairs").upsert(records.map(jobToDatabaseRow), {
-      onConflict: "id",
-    });
-    if (error) throw error;
+    const savedJobs = [];
+    for (const job of records) {
+      const { data, error } = await database.rpc("demo_save_repair", {
+        access_token: DEMO_ACCESS_TOKEN,
+        repair_row: jobToDatabaseRow(job),
+      });
+      if (error) throw error;
+      const saved = normalizeJob(Array.isArray(data) ? data[0] : data);
+      savedJobs.push(saved);
+      const index = state.jobs.findIndex((item) => item.id === job.id);
+      if (index >= 0) state.jobs[index] = saved;
+    }
     state.databaseReady = true;
-    state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
+    state.sourceLabel = `Shared database · ${state.jobs.length} rows · private edit`;
+    return savedJobs;
   } finally {
     state.saving = false;
   }
 }
 
-async function replaceDatabase(jobs) {
-  state.saving = true;
-  try {
-    const { error: deleteError } = await database.from("repairs").delete().neq("id", "");
-    if (deleteError) throw deleteError;
-    if (jobs.length) {
-      const { error: insertError } = await database.from("repairs").insert(jobs.map(jobToDatabaseRow));
-      if (insertError) throw insertError;
-    }
-    state.jobs = jobs;
-    state.databaseReady = true;
-    state.sourceLabel = `Shared database · ${jobs.length} rows · live`;
-  } finally {
-    state.saving = false;
-  }
+async function createRepair(job) {
+  const [saved] = await saveWorkspace([job]);
+  if (!saved) throw new Error("The shared database did not return the new repair.");
+  const existingIndex = state.jobs.findIndex((item) => item.id === saved.id);
+  if (existingIndex >= 0) state.jobs[existingIndex] = saved;
+  else state.jobs.push(saved);
+  return saved;
 }
 
 function renderAfterDatabaseChange() {
@@ -365,27 +375,71 @@ function renderAfterDatabaseChange() {
   if (state.activeView === "requests") renderQueueTable();
 }
 
+function updateShellCounts() {
+  const dataState = document.querySelector("#data-state");
+  const openCount = document.querySelector("#open-count");
+  const approvalCount = document.querySelector("#approval-count");
+  if (dataState) dataState.textContent = state.sourceLabel;
+  if (openCount) openCount.textContent = metrics().distinctOpen;
+  if (approvalCount) approvalCount.textContent = metrics().pendingApprovals;
+}
+
+function applyRealtimePayload(payload) {
+  const incoming = payload.new?.id ? normalizeJob(payload.new) : null;
+  const oldId = String(payload.old?.id || "");
+  const currentIndex = incoming
+    ? state.jobs.findIndex((job) => job.id === incoming.id)
+    : state.jobs.findIndex((job) => job.id === oldId);
+  if (payload.eventType === "DELETE") {
+    if (currentIndex >= 0) state.jobs.splice(currentIndex, 1);
+  } else if (incoming && currentIndex >= 0) {
+    state.jobs[currentIndex] = incoming;
+  } else if (incoming) {
+    state.jobs.push(incoming);
+  }
+  state.jobs.sort((a, b) => String(a.reported).localeCompare(String(b.reported)));
+  state.sourceLabel = `Shared database · ${state.jobs.length} rows · ${state.canEdit ? "private edit" : "read only"}`;
+}
+
+let realtimeRenderTimer = null;
+function scheduleRealtimeRender() {
+  clearTimeout(realtimeRenderTimer);
+  realtimeRenderTimer = setTimeout(() => {
+    const modalOpen = Boolean(document.querySelector("#modal-root .modal"));
+    if (state.formDirty || modalOpen) {
+      state.deferredRender = true;
+      updateShellCounts();
+      return;
+    }
+    renderAfterDatabaseChange();
+  }, 160);
+}
+
+function flushDeferredRender() {
+  if (!state.deferredRender) return;
+  state.deferredRender = false;
+  renderAfterDatabaseChange();
+}
+
 function subscribeToDatabase() {
   database
     .channel("repairs-live")
-    .on("postgres_changes", { event: "*", schema: "public", table: "repairs" }, async (payload) => {
-      if (state.saving) return;
-      try {
-        await loadDatabaseData({ seedIfEmpty: false });
-        renderAfterDatabaseChange();
-        if (payload.eventType === "INSERT" && payload.new?.channel === "web form") {
-          showToast("New tenant request received", `Repair #${payload.new.id} appeared in the shared queue.`);
-        }
-      } catch {
-        state.sourceLabel = "Shared database connection interrupted";
-        renderAfterDatabaseChange();
+    .on("postgres_changes", { event: "*", schema: "public", table: "repairs" }, (payload) => {
+      applyRealtimePayload(payload);
+      scheduleRealtimeRender();
+      if (payload.eventType === "INSERT" && payload.new?.channel === "web form" && state.activeView !== "tenant") {
+        showToast("New tenant request received", `Repair #${displayJobId(payload.new.id)} appeared in the shared queue.`);
       }
     })
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
         state.databaseReady = true;
-        state.sourceLabel = `Shared database · ${state.jobs.length} rows · live`;
-        document.querySelector("#data-state")?.replaceChildren(state.sourceLabel);
+        state.sourceLabel = `Shared database · ${state.jobs.length} rows · ${state.canEdit ? "private edit" : "read only"}`;
+        updateShellCounts();
+      }
+      if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+        state.sourceLabel = "Shared database connection interrupted";
+        updateShellCounts();
       }
     });
 }
@@ -612,7 +666,7 @@ function renderShell() {
   document.body.innerHTML = `
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="app">
-      <aside class="sidebar" aria-label="Main navigation">
+      <aside class="sidebar" id="main-nav" aria-label="Main navigation">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">K</div>
           <div><strong>Kestrel</strong><span>Repair Desk</span></div>
@@ -623,25 +677,26 @@ function renderShell() {
           ${navButton("tenant", "＋", "Report a repair")}
           ${navButton("visits", "✦", "Visit planning")}
           ${navButton("approvals", "$", "Owner approvals", "approval-count")}
-          ${navButton("data", "⇅", "Data and export")}
+          ${navButton("data", "⇩", "Data backup")}
         </nav>
         <div class="scope-card">
-          <strong>Final test version</strong>
-          <p>Changes sync through a shared demo database. Messages and emails are simulated; no real person is contacted.</p>
+          <strong>${state.canEdit ? "Private Friday workspace" : "Public read-only view"}</strong>
+          <p>${state.canEdit ? "This private link can update shared demonstration records." : "Use the private Friday link to complete tasks or change records."} No real messages are sent.</p>
         </div>
         <div class="profile">
           <div class="avatar" aria-hidden="true">KM</div>
-          <div><strong>Kofi Mensah</strong><span>Office coordinator workspace</span></div>
+          <div><strong>Kofi Mensah</strong><span>${state.canEdit ? "Private edit access" : "Viewing only"}</span></div>
         </div>
       </aside>
+      <button class="nav-backdrop" type="button" data-action="close-nav" aria-label="Close navigation"></button>
       <div class="shell">
         <header class="topbar">
-          <button class="mobile-menu" type="button" aria-label="Open navigation">☰</button>
+          <button class="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false">☰</button>
           <div><p class="eyebrow">One workspace · enter each request once</p><h1 id="page-title"></h1></div>
           <div class="topbar-actions">
             <span class="data-state" id="data-state"></span>
-            <button class="button-quiet" type="button" data-view="data">Import CSV</button>
-            <button class="button" type="button" data-action="new-request">Add request</button>
+            <button class="button-quiet" type="button" data-action="download-csv">Export CSV</button>
+            ${state.canEdit ? `<button class="button" type="button" data-action="new-request">Add request</button>` : `<span class="access-pill">Read only</span>`}
           </div>
         </header>
         <main id="main-content"><div id="view-container"></div></main>
@@ -668,7 +723,10 @@ function renderActiveView() {
   if (!title || !container) return;
   title.textContent = viewTitles[state.activeView];
   document.querySelectorAll(".nav-button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === state.activeView);
+    const active = button.dataset.view === state.activeView;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
   document.querySelector("#data-state").textContent = state.sourceLabel;
   document.querySelector("#open-count").textContent = metrics().distinctOpen;
@@ -683,6 +741,18 @@ function renderActiveView() {
     data: renderData,
   };
   container.innerHTML = `<section class="view active">${views[state.activeView]()}</section>`;
+}
+
+function renderAccessRequired(title, copy) {
+  return `
+    <div class="panel access-panel">
+      <div class="access-lock" aria-hidden="true">⌁</div>
+      <p class="eyebrow">Protected shared workspace</p>
+      <h2>${escapeHtml(title)}</h2>
+      <p>${escapeHtml(copy)}</p>
+      <p class="access-help">For Friday, open the private link supplied by the builder. The access code is already inside that link, so there is no login or setup.</p>
+    </div>
+  `;
 }
 
 function renderOverview() {
@@ -763,10 +833,20 @@ function overviewActions() {
 
 function renderOverviewAction(job) {
   const stage = stageFor(job);
-  const action = stage.key === "duplicate" ? "review-duplicate" : stage.key === "approval" ? "owner-brief" : stage.key === "notice" ? "schedule-job" : "view-job";
+  const action = !state.canEdit
+    ? "view-job"
+    : stage.key === "duplicate"
+      ? "review-duplicate"
+      : stage.key === "approval"
+        ? "owner-brief"
+        : stage.key === "notice"
+          ? "schedule-job"
+          : stage.key === "review"
+            ? "review-priority"
+            : "view-job";
   return `
     <div class="action-row">
-      <div class="job-number">${escapeHtml(job.id)}</div>
+      <div class="job-number">${escapeHtml(displayJobId(job.id))}</div>
       <div>
         <div class="action-title"><strong>${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</strong><span class="badge ${stage.tone}">${stage.label}</span></div>
         <p>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</p>
@@ -787,7 +867,7 @@ function renderRequests() {
       </div>
       <div class="section-actions">
         <button class="button-quiet" type="button" data-action="filter-duplicates">Possible duplicates</button>
-        <button class="button" type="button" data-action="new-request">Add request</button>
+        ${state.canEdit ? `<button class="button" type="button" data-action="new-request">Add request</button>` : ""}
       </div>
     </div>
     <div class="filter-bar">
@@ -830,7 +910,7 @@ function renderQueueTable() {
 
   container.innerHTML = `
     <table>
-      <thead><tr><th>Job</th><th>Tenant and issue</th><th>Stage</th><th>Age</th><th>Next action</th><th><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Job</th><th scope="col">Tenant and issue</th><th scope="col">Stage</th><th scope="col">Age</th><th scope="col">Next action</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
         ${jobs.length ? jobs.map(renderQueueRow).join("") : `<tr><td colspan="6">No open requests match this filter.</td></tr>`}
       </tbody>
@@ -844,26 +924,37 @@ function renderQueueRow(job) {
   const stage = stageFor(job);
   const age = daysBetween(job.reported, asOfDate());
   const ageLabel = age === null ? "Not available" : `${age} ${age === 1 ? "day" : "days"}`;
-  const action = stage.key === "duplicate" ? "review-duplicate" : stage.key === "approval" ? "owner-brief" : "view-job";
+  const action = !state.canEdit
+    ? "view-job"
+    : stage.key === "duplicate"
+      ? "review-duplicate"
+      : stage.key === "approval"
+        ? "owner-brief"
+        : stage.key === "review"
+          ? "review-priority"
+          : "view-job";
   return `
     <tr>
-      <td><strong>#${escapeHtml(job.id)}</strong></td>
-      <td class="job-cell"><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</span></td>
-      <td class="stage-cell"><span class="badge ${stage.tone}">${stage.label}</span></td>
-      <td class="age-cell"><strong>${ageLabel}</strong><span>since reported</span></td>
-      <td class="next-cell">${escapeHtml(nextActionFor(job))}</td>
-      <td><div class="row-actions"><button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">${stage.key === "duplicate" ? "Review" : "Open"}</button></div></td>
+      <td class="queue-id" data-label="Job"><strong>#${escapeHtml(displayJobId(job.id))}</strong></td>
+      <td class="job-cell" data-label="Tenant and issue"><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</span></td>
+      <td class="stage-cell" data-label="Stage"><span class="badge ${stage.tone}">${stage.label}</span></td>
+      <td class="age-cell" data-label="Age"><strong>${ageLabel}</strong><span>since reported</span></td>
+      <td class="next-cell" data-label="Next action">${escapeHtml(nextActionFor(job))}</td>
+      <td class="queue-action"><div class="row-actions"><button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">${state.canEdit && ["duplicate", "review"].includes(stage.key) ? "Review" : "Open"}</button></div></td>
     </tr>
   `;
 }
 
 function renderTenantForm() {
+  if (!state.canEdit) {
+    return renderAccessRequired("Private link required to submit a repair", "The public page can be viewed safely, but it cannot add or change shared records.");
+  }
   if (state.tenantReceipt) {
     return `
       <div class="panel success-panel">
         <div class="success-mark">✓</div>
         <p class="eyebrow">Request received in this demonstration</p>
-        <h2>Reference #${escapeHtml(state.tenantReceipt)}</h2>
+        <h2>Reference #${escapeHtml(displayJobId(state.tenantReceipt))}</h2>
         <p>The request appeared once in Kofi’s queue as “Needs review.” No real message was sent and no real tenant data should be entered here.</p>
         <button class="button" type="button" data-action="another-tenant-report">Report another problem</button>
       </div>
@@ -931,7 +1022,10 @@ function channelRow(icon, title, copy, urgent = false) {
 }
 
 function renderVisits() {
-  const candidates = openJobs().filter((job) => !hasPendingOwner(job));
+  if (!state.canEdit) {
+    return renderAccessRequired("Private link required to plan visits", "Visit schedules and message previews can only be changed from the protected Friday workspace.");
+  }
+  const candidates = openJobs().filter((job) => !hasPendingOwner(job) && String(job.priority || "").trim());
   if (!state.selectedJobId || !candidates.some((job) => job.id === state.selectedJobId)) {
     state.selectedJobId = candidates.find((job) => job.id === "90")?.id || candidates[0]?.id || null;
   }
@@ -951,7 +1045,7 @@ function renderVisits() {
           <span class="badge ${stageFor(job).tone}">${stageFor(job).label}</span>
         </div>
         <div class="form-grid">
-          <label class="field full">Repair<select id="schedule-job-select">${candidates.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === job.id ? "selected" : ""}>#${escapeHtml(candidate.id)} · ${escapeHtml(candidate.tenant)} · ${escapeHtml(candidate.what)}</option>`).join("")}</select></label>
+          <label class="field full">Repair<select id="schedule-job-select">${candidates.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === job.id ? "selected" : ""}>#${escapeHtml(displayJobId(candidate.id))} · ${escapeHtml(candidate.tenant)} · ${escapeHtml(candidate.what)}</option>`).join("")}</select></label>
         </div>
         <div class="job-summary">
           <div><span>Address</span><strong>${escapeHtml(job.building)}, Unit ${escapeHtml(job.unit)}</strong></div>
@@ -1061,61 +1155,44 @@ function renderApprovalItem(job) {
       </div>
       <div class="approval-buttons">
         <button class="small-button" type="button" data-action="owner-brief" data-id="${escapeHtml(job.id)}">Marie’s call brief</button>
-        <button class="small-button" type="button" data-action="owner-decision" data-id="${escapeHtml(job.id)}">Kofi records result</button>
+        ${state.canEdit ? `<button class="small-button" type="button" data-action="owner-decision" data-id="${escapeHtml(job.id)}">Kofi records result</button>` : ""}
       </div>
     </article>
   `;
 }
 
 function renderData() {
-  const preview = state.importPreview;
   return `
     <div class="section-intro">
-      <div><p class="eyebrow">One source of truth</p><h2>Import and export repair records</h2><p>A CSV can replace the shared demo database after a preview. Blank priority is accepted and becomes “Needs review.”</p></div>
+      <div><p class="eyebrow">Protected shared records</p><h2>Download a demonstration backup</h2><p>Exporting is safe. Bulk import and reset are disabled in the shared Friday version so one visitor cannot erase another user’s work.</p></div>
       <span class="badge green">${state.jobs.length} rows loaded</span>
     </div>
     <div class="data-layout">
       <section class="panel form-card">
-        <header><h2>Import a repair CSV</h2><p>After confirmation, valid rows are saved in the shared Supabase demo database. No Kestrel account or paid service is used.</p></header>
-        <label class="drop-zone">
-          <input id="csv-input" type="file" accept=".csv,text/csv" />
-          <span aria-hidden="true">⇧</span>
-          <strong>Choose a CSV file</strong>
-          <small>Required: reported, channel, building, unit and what_they_said. Priority may be blank.</small>
-        </label>
-        ${preview ? renderImportPreview(preview) : ""}
-        <div class="data-actions">
-          <button class="button-quiet" type="button" data-action="download-csv">Download current CSV</button>
-          <button class="button-quiet button-danger" type="button" data-action="reset-data">Reset supplied demonstration data</button>
+        <header><h2>Current shared demonstration data</h2><p>The download includes the current queue and workflow fields. It does not contact Kestrel or use a paid service.</p></header>
+        <div class="backup-card">
+          <div class="backup-icon" aria-hidden="true">⇩</div>
+          <div><strong>${state.jobs.length} repair records</strong><span>CSV backup prepared from the shared database</span></div>
+          <button class="button" type="button" data-action="download-csv">Download CSV</button>
         </div>
       </section>
       <aside class="panel channel-card">
-        <p class="eyebrow">Import rules</p><h2>No request disappears silently</h2>
+        <p class="eyebrow">Data safety</p><h2>No shared-data reset in the public app</h2>
         <ul class="rule-list">
-          <li><span>✓</span>Missing priority is accepted as “Needs review.”</li>
-          <li><span>✓</span>Every row without a done date remains open.</li>
-          <li><span>✓</span>Possible duplicates remain separate until Kofi approves a merge.</li>
-          <li><span>✓</span>The imported file only replaces the shared demo data after confirmation.</li>
-          <li><span>✓</span>Export downloads a backup of the current shared data.</li>
+          <li><span>✓</span>The normal public link is read only.</li>
+          <li><span>✓</span>The private Friday link allows the required user tasks.</li>
+          <li><span>✓</span>Bulk import and reset are unavailable to visitors.</li>
+          <li><span>✓</span>Only simulated demonstration records are stored.</li>
+          <li><span>✓</span>CSV export does not change the database.</li>
         </ul>
       </aside>
     </div>
   `;
 }
 
-function renderImportPreview(preview) {
-  const className = preview.valid ? "import-result" : "import-result error";
-  return `
-    <div class="${className}">
-      <strong>${escapeHtml(preview.fileName)}</strong><br />
-      ${escapeHtml(preview.message)}
-      ${preview.valid ? `<div class="data-actions"><button class="button" type="button" data-action="apply-import">Use these ${preview.records.length} rows</button></div>` : ""}
-    </div>
-  `;
-}
-
 function openModal(content, small = false) {
   const root = document.querySelector("#modal-root");
+  state.modalReturnFocus = document.activeElement;
   root.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal">
       <section class="modal ${small ? "small" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -1124,16 +1201,27 @@ function openModal(content, small = false) {
       </section>
     </div>
   `;
+  document.querySelector(".app")?.setAttribute("inert", "");
   document.body.style.overflow = "hidden";
   setTimeout(() => root.querySelector(".modal-close")?.focus(), 20);
 }
 
 function closeModal() {
   document.querySelector("#modal-root").innerHTML = "";
+  document.querySelector(".app")?.removeAttribute("inert");
   document.body.style.overflow = "";
+  state.formDirty = false;
+  const returnTarget = state.modalReturnFocus;
+  state.modalReturnFocus = null;
+  if (returnTarget?.isConnected) returnTarget.focus();
+  flushDeferredRender();
 }
 
 function openNewRequest() {
+  if (!state.canEdit) {
+    showToast("Private link required", "Open the private Friday link to add a repair.", "error");
+    return;
+  }
   openModal(`
     <p class="eyebrow">Office intake · one entry</p>
     <h2 id="modal-title">Add a repair request</h2>
@@ -1160,7 +1248,7 @@ function openJob(jobId) {
   if (!job) return;
   const stage = stageFor(job);
   openModal(`
-    <p class="eyebrow">Repair #${escapeHtml(job.id)}</p>
+    <p class="eyebrow">Repair #${escapeHtml(displayJobId(job.id))}</p>
     <h2 id="modal-title">${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</h2>
     <p class="modal-subtitle">${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</p>
     <div class="job-summary">
@@ -1172,8 +1260,42 @@ function openJob(jobId) {
       <div><span>Entry permission</span><strong>${escapeHtml(job.accessPermission || "Not recorded")}</strong></div>
     </div>
     <div class="info-note"><span>→</span><p><strong>Next action:</strong> ${escapeHtml(nextActionFor(job))}</p></div>
-    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Close</button><button class="button" type="button" data-action="schedule-job" data-id="${escapeHtml(job.id)}">Plan visit</button></div>
+    <div class="modal-actions">
+      <button class="button-quiet" type="button" data-action="close-modal">Close</button>
+      ${state.canEdit && !job.priority ? `<button class="button" type="button" data-action="review-priority" data-id="${escapeHtml(job.id)}">Review priority</button>` : ""}
+      ${state.canEdit && job.priority ? `<button class="button" type="button" data-action="schedule-job" data-id="${escapeHtml(job.id)}">Plan visit</button>` : ""}
+    </div>
   `);
+}
+
+function openPriorityReview(jobId) {
+  if (!state.canEdit) {
+    showToast("Private link required", "Open the private Friday link to review priority.", "error");
+    return;
+  }
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  if (!job) return;
+  openModal(`
+    <p class="eyebrow">Kofi reviews · request stays visible</p>
+    <h2 id="modal-title">Set priority for ${escapeHtml(job.tenant)}</h2>
+    <p class="modal-subtitle">${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</p>
+    <form id="priority-review-form" data-id="${escapeHtml(job.id)}">
+      <div class="form-grid">
+        <label class="field full">Priority
+          <select name="priority" required>
+            <option value="">Choose after review</option>
+            <option value="normal" ${normalizeText(job.priority) === "normal" ? "selected" : ""}>Normal</option>
+            <option value="emergency" ${normalizeText(job.priority) === "emergency" ? "selected" : ""}>Emergency</option>
+          </select>
+        </label>
+        <label class="field full">Review note
+          <textarea name="note" placeholder="Optional reason or next step"></textarea>
+        </label>
+      </div>
+      <div class="info-note"><span>i</span><p>Until Kofi chooses, the request remains open as “Needs review.” It is never dropped.</p></div>
+      <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Cancel</button><button class="button" type="submit">Save priority</button></div>
+    </form>
+  `, true);
 }
 
 function openDuplicateReview(jobId) {
@@ -1196,7 +1318,7 @@ function openDuplicateReview(jobId) {
         .map(
           (item) => `
             <article class="duplicate-row">
-              <span>#${escapeHtml(item.id)} · ${displayDate(item.reported)}</span>
+              <span>#${escapeHtml(displayJobId(item.id))} · ${displayDate(item.reported)}</span>
               <div><strong>${item.id === canonical.id ? "Keep as the open job" : item.done ? "Earlier completed record" : `${escapeHtml(item.channel)} report`}</strong><p>${escapeHtml(item.what)}</p></div>
             </article>
           `,
@@ -1204,7 +1326,7 @@ function openDuplicateReview(jobId) {
         .join("")}
     </div>
     <div class="info-note" style="margin-top:14px"><span>i</span><p>Merging keeps every source message in the job history. Nothing is deleted.</p></div>
-    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Keep separate</button><button class="button" type="button" data-action="merge-group" data-id="${escapeHtml(canonical.id)}">Approve merge into #${escapeHtml(canonical.id)}</button></div>
+    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Keep separate</button>${state.canEdit ? `<button class="button" type="button" data-action="merge-group" data-id="${escapeHtml(canonical.id)}">Approve merge into #${escapeHtml(displayJobId(canonical.id))}</button>` : ""}</div>
   `);
 }
 
@@ -1236,7 +1358,7 @@ function ownerBrief(jobId) {
     <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · $${escapeHtml(job.quote)}</h2>
     <p class="modal-subtitle">Marie asked for the job, amount, landlord and date requested. She is not required to type notes after the call.</p>
     <div class="job-summary">
-      <div><span>Job</span><strong>#${escapeHtml(job.id)} · ${escapeHtml(job.what)}</strong></div>
+      <div><span>Job</span><strong>#${escapeHtml(displayJobId(job.id))} · ${escapeHtml(job.what)}</strong></div>
       <div><span>Tenant</span><strong>${escapeHtml(job.tenant)}</strong></div>
       <div><span>Property</span><strong>${escapeHtml(job.building)}, Unit ${escapeHtml(job.unit)}</strong></div>
       <div><span>Approval asked</span><strong>${asked ? displayDate(asked) : "Not recorded"}</strong></div>
@@ -1247,11 +1369,15 @@ function ownerBrief(jobId) {
 }
 
 function ownerDecision(jobId) {
+  if (!state.canEdit) {
+    showToast("Private link required", "Open the private Friday link to record an owner result.", "error");
+    return;
+  }
   const job = state.jobs.find((item) => item.id === String(jobId));
   if (!job) return;
   openModal(`
     <p class="eyebrow">Kofi records the result</p>
-    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · repair #${escapeHtml(job.id)}</h2>
+    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · repair #${escapeHtml(displayJobId(job.id))}</h2>
     <p class="modal-subtitle">Update the existing repair once. Marie does not need another form.</p>
     <form id="owner-decision-form" data-id="${escapeHtml(job.id)}">
       <div class="form-grid">
@@ -1265,11 +1391,9 @@ function ownerDecision(jobId) {
 }
 
 async function addRequest(values, channelOverride = "") {
-  const numericIds = state.jobs.map((job) => Number(job.id)).filter(Number.isFinite);
-  const id = String((numericIds.length ? Math.max(...numericIds) : 0) + 1);
   const now = new Date().toISOString().slice(0, 16).replace("T", " ");
   const job = normalizeJob({
-    req: id,
+    req: "",
     reported: now,
     channel: channelOverride || values.channel || "web form",
     building: values.building,
@@ -1282,14 +1406,7 @@ async function addRequest(values, channelOverride = "") {
     access_permission: values.access || "",
     notes: values.contact ? `Preferred contact: ${values.contact}` : "",
   });
-  state.jobs.push(job);
-  try {
-    await saveWorkspace([job]);
-  } catch (error) {
-    state.jobs = state.jobs.filter((item) => item !== job);
-    throw error;
-  }
-  return job;
+  return createRepair(job);
 }
 
 function formValues(form) {
@@ -1331,57 +1448,6 @@ async function handleTenantReply(reply) {
   renderActiveView();
 }
 
-function importFile(file) {
-  file
-    .text()
-    .then((text) => {
-      const { headers, records } = csvToObjects(text);
-      const required = ["reported", "channel", "building", "unit", "what_they_said"];
-      const missingHeaders = required.filter((header) => !headers.includes(header));
-      const incompleteRows = records
-        .map((record, index) => ({ index: index + 2, record }))
-        .filter(({ record }) => required.some((header) => !String(record[header] || "").trim()))
-        .map(({ index }) => index);
-      if (missingHeaders.length) {
-        state.importPreview = {
-          valid: false,
-          fileName: file.name,
-          records: [],
-          message: `Missing required columns: ${missingHeaders.join(", ")}. Nothing was changed.`,
-        };
-      } else if (incompleteRows.length) {
-        state.importPreview = {
-          valid: false,
-          fileName: file.name,
-          records: [],
-          message: `Required information is blank on CSV row${incompleteRows.length === 1 ? "" : "s"} ${incompleteRows.slice(0, 10).join(", ")}. Nothing was changed.`,
-        };
-      } else {
-        const blankPriorities = records.filter((record) => !String(record.priority || "").trim()).length;
-        state.importPreview = {
-          valid: true,
-          fileName: file.name,
-          records,
-          message: `${records.length} rows passed the check. ${blankPriorities} row${blankPriorities === 1 ? "" : "s"} will appear as “Needs review.” The current workspace has not changed yet.`,
-        };
-      }
-      renderActiveView();
-    })
-    .catch(() => {
-      state.importPreview = { valid: false, fileName: file.name, records: [], message: "The browser could not read this file. Nothing was changed." };
-      renderActiveView();
-    });
-}
-
-async function applyImport() {
-  if (!state.importPreview?.valid) return;
-  const importedJobs = state.importPreview.records.map(normalizeJob);
-  await replaceDatabase(importedJobs);
-  state.importPreview = null;
-  renderActiveView();
-  showToast("CSV is now shared", "All valid rows were saved to the shared demo database. Blank priorities remain visible as Needs review.");
-}
-
 function csvCell(value) {
   const text = String(value ?? "");
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
@@ -1409,6 +1475,11 @@ function downloadCsv() {
     "notes",
     "pets",
     "access_permission",
+    "merged_into",
+    "source_reports",
+    "visit_time",
+    "tenant_status",
+    "duplicate_reviewed",
   ];
   const lines = [
     headers.join(","),
@@ -1434,6 +1505,11 @@ function downloadCsv() {
         job.notes,
         job.pets,
         job.accessPermission,
+        job.mergedInto,
+        (job.sourceReports || []).join("|"),
+        job.visitTime,
+        job.tenantStatus,
+        job.duplicateReviewed ? "true" : "false",
       ]
         .map(csvCell)
         .join(","),
@@ -1458,11 +1534,30 @@ function showToast(title, message, type = "success") {
   setTimeout(() => toast.remove(), 4800);
 }
 
+function setMobileNav(open) {
+  const sidebar = document.querySelector(".sidebar");
+  const menuButton = document.querySelector(".mobile-menu");
+  const backdrop = document.querySelector(".nav-backdrop");
+  if (!sidebar || !menuButton) return;
+  const mobile = window.matchMedia("(max-width: 980px)").matches;
+  const wasOpen = sidebar.classList.contains("open");
+  const shouldOpen = mobile && open;
+  sidebar.classList.toggle("open", shouldOpen);
+  backdrop?.classList.toggle("open", shouldOpen);
+  menuButton.setAttribute("aria-expanded", String(shouldOpen));
+  menuButton.setAttribute("aria-label", shouldOpen ? "Close navigation" : "Open navigation");
+  sidebar.toggleAttribute("aria-hidden", mobile && !shouldOpen);
+  sidebar.inert = mobile && !shouldOpen;
+  if (shouldOpen) sidebar.querySelector(".nav-button")?.focus();
+  else if (wasOpen && mobile) menuButton.focus();
+}
+
 function switchView(view) {
   if (!viewTitles[view]) return;
   state.activeView = view;
   state.lastReply = null;
-  document.querySelector(".sidebar")?.classList.remove("open");
+  state.formDirty = false;
+  setMobileNav(false);
   renderActiveView();
   if (view === "requests") renderQueueTable();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1484,11 +1579,13 @@ document.addEventListener("click", async (event) => {
   if (!action) return;
 
   if (action === "new-request") openNewRequest();
+  if (action === "close-nav") setMobileNav(false);
   if (action === "close-modal") {
     closeModal();
   }
   if (action === "view-job") openJob(button.dataset.id);
   if (action === "review-duplicate") openDuplicateReview(button.dataset.id);
+  if (action === "review-priority") openPriorityReview(button.dataset.id);
   if (action === "merge-group") {
     try {
       await mergeGroup(button.dataset.id);
@@ -1497,6 +1594,10 @@ document.addEventListener("click", async (event) => {
     }
   }
   if (action === "schedule-job") {
+    if (!state.canEdit) {
+      showToast("Private link required", "Open the private Friday link to plan a visit.", "error");
+      return;
+    }
     state.selectedJobId = String(button.dataset.id);
     closeModal();
     switchView("visits");
@@ -1519,37 +1620,20 @@ document.addEventListener("click", async (event) => {
       showToast("Could not save the tenant reply", error.message || "Check the shared database connection.", "error");
     }
   }
-  if (action === "apply-import") {
-    try {
-      await applyImport();
-    } catch (error) {
-      showToast("Could not import the CSV", error.message || "The shared data was not replaced.", "error");
-    }
-  }
   if (action === "download-csv") downloadCsv();
-  if (action === "reset-data") {
-    try {
-      const suppliedJobs = await readSuppliedJobs();
-      await replaceDatabase(suppliedJobs);
-      state.importPreview = null;
-      state.tenantReceipt = null;
-      state.selectedJobId = null;
-      state.lastReply = null;
-      renderActiveView();
-      showToast("Supplied records restored", "The shared demo database was reset to the supplied CSV.");
-    } catch (error) {
-      showToast("Could not reset the shared data", error.message || "Check the database connection.", "error");
-    }
-  }
 });
 
 document.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
+  const submitButton = event.submitter;
+  if (submitButton?.disabled || state.saving) return;
+  if (submitButton) submitButton.disabled = true;
   if (form.id === "office-request-form") {
     try {
       const job = await addRequest(formValues(form));
       const matches = duplicateGroup(job).length - 1;
+      state.formDirty = false;
       closeModal();
       switchView("requests");
       showToast("Request entered once", matches > 0 ? `${matches} possible open match${matches === 1 ? "" : "es"} flagged for Kofi.` : "It is visible as Needs review until Kofi assesses priority.");
@@ -1561,6 +1645,7 @@ document.addEventListener("submit", async (event) => {
     try {
       const job = await addRequest(formValues(form), "web form");
       state.tenantReceipt = job.id;
+      state.formDirty = false;
       renderActiveView();
     } catch (error) {
       showToast("Could not send the request", error.message || "Check the shared database connection.", "error");
@@ -1569,8 +1654,31 @@ document.addEventListener("submit", async (event) => {
   if (form.id === "schedule-form") {
     try {
       await scheduleSelectedJob();
+      state.formDirty = false;
     } catch (error) {
       showToast("Could not save the schedule", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (form.id === "priority-review-form") {
+    const job = state.jobs.find((item) => item.id === form.dataset.id);
+    if (!job) return;
+    const values = formValues(form);
+    const updatedJob = {
+      ...job,
+      priority: values.priority,
+      notes: values.note
+        ? [job.notes, `Priority reviewed: ${values.priority}. ${values.note}`].filter(Boolean).join(" | ")
+        : job.notes,
+    };
+    try {
+      await saveWorkspace([updatedJob]);
+      state.formDirty = false;
+      closeModal();
+      renderActiveView();
+      if (state.activeView === "requests") renderQueueTable();
+      showToast("Priority saved", `Repair #${displayJobId(job.id)} remains visible as ${values.priority}.`);
+    } catch (error) {
+      showToast("Could not save priority", error.message || "Check the shared database connection.", "error");
     }
   }
   if (form.id === "owner-decision-form") {
@@ -1589,6 +1697,7 @@ document.addEventListener("submit", async (event) => {
     if (values.note) job.notes = [job.notes, `${date}: ${values.note}`].filter(Boolean).join(" | ");
     try {
       await saveWorkspace([job]);
+      state.formDirty = false;
       closeModal();
       renderActiveView();
       showToast("Owner result saved on the job", "No second list or Marie data-entry task was created.");
@@ -1596,9 +1705,11 @@ document.addEventListener("submit", async (event) => {
       showToast("Could not save the owner result", error.message || "Check the shared database connection.", "error");
     }
   }
+  if (submitButton?.isConnected) submitButton.disabled = false;
 });
 
 document.addEventListener("input", (event) => {
+  if (event.target.closest("form") && event.target.id !== "queue-search") state.formDirty = true;
   if (event.target.id === "queue-search") {
     state.search = event.target.value;
     renderQueueTable();
@@ -1626,6 +1737,7 @@ document.addEventListener("input", (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.closest("form")) state.formDirty = true;
   if (event.target.id === "queue-filter") {
     state.statusFilter = event.target.value;
     renderQueueTable();
@@ -1635,19 +1747,38 @@ document.addEventListener("change", (event) => {
     state.lastReply = null;
     renderActiveView();
   }
-  if (event.target.id === "csv-input") {
-    const file = event.target.files?.[0];
-    if (file) importFile(file);
-  }
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeModal();
+  const modal = document.querySelector("#modal-root .modal");
+  if (event.key === "Escape" && modal) {
+    closeModal();
+    return;
+  }
+  if (event.key === "Tab" && modal) {
+    const focusable = [...modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
+  state.canEdit = await checkDemoAccess();
   renderShell();
-  document.querySelector(".mobile-menu").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
+  document.querySelector(".mobile-menu").addEventListener("click", () => {
+    const open = document.querySelector(".mobile-menu").getAttribute("aria-expanded") !== "true";
+    setMobileNav(open);
+  });
+  window.addEventListener("resize", () => setMobileNav(false));
+  setMobileNav(false);
   try {
     await loadDatabaseData();
   } catch (error) {
