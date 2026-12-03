@@ -615,9 +615,30 @@ function validWrittenNotice(job) {
   return visit.getTime() - notice.getTime() >= 86400000;
 }
 
+function kestrelEmergencyReason(job) {
+  const type = normalizeText(job?.type);
+  const description = normalizeText(job?.what);
+  if (type === "water coming in") return "water coming in";
+  if (type === "no heat") return "no heat";
+  if (type === "no power") return "no power";
+  if (type === "lockout") return "lockout";
+  if (/\b(?:locked out|lockout)\b/.test(description)) return "lockout";
+  if (/\b(?:no|without) (?:heat|heating)\b|\bfurnace (?:is )?(?:off|out|not working)\b/.test(description)) return "no heat";
+  if (/\bno (?:power|electricity)\b|\bpower (?:is )?(?:out|off)\b/.test(description)) return "no power";
+  if (/\b(?:water|rain)\b.{0,35}\b(?:coming|pouring|running|leaking)\b.{0,20}\b(?:in|into|through)\b/.test(description)) {
+    return "water coming in";
+  }
+  return "";
+}
+
+function isKestrelEmergency(job) {
+  return normalizeText(job?.priority) === "emergency" && Boolean(kestrelEmergencyReason(job));
+}
+
 function stageFor(job) {
   if (job.done) return { key: "complete", label: "Complete", tone: "green" };
   if (!String(job.priority || "").trim()) return { key: "review", label: "Needs review", tone: "purple" };
+  if (isKestrelEmergency(job)) return { key: "emergency", label: "Emergency · on-call", tone: "red" };
   if (duplicateGroup(job).length > 1) return { key: "duplicate", label: "Possible duplicate", tone: "red" };
   if (hasPendingOwner(job)) return { key: "approval", label: "Waiting on owner", tone: "amber" };
   if (job.nextVisit && !validWrittenNotice(job)) return { key: "notice", label: "Needs written notice", tone: "red" };
@@ -629,6 +650,7 @@ function stageFor(job) {
 function nextActionFor(job) {
   const stage = stageFor(job);
   if (stage.key === "review") return "Kofi assesses priority; request stays open";
+  if (stage.key === "emergency") return `Gus on-call alert prepared for same-day response: ${kestrelEmergencyReason(job)}`;
   if (stage.key === "duplicate") return `Kofi reviews ${duplicateGroup(job).length} reports before any merge`;
   if (stage.key === "approval") return `Waiting for ${job.landlord || "owner"} on ${job.quote ? `$${job.quote}` : "quote"}`;
   if (stage.key === "notice") return "Record 24 hours’ written notice before Gus attends";
@@ -950,6 +972,7 @@ function renderRequests() {
       <label><span class="sr-only">Filter by stage</span>
         <select id="queue-filter">
           ${filterOption("all", "All open jobs")}
+          ${filterOption("emergency", "Emergency · on-call")}
           ${filterOption("review", "Needs review")}
           ${filterOption("duplicate", "Possible duplicates")}
           ${filterOption("approval", "Waiting on owner")}
@@ -979,7 +1002,7 @@ function renderQueueTable() {
       return (!query || haystack.includes(query)) && (state.statusFilter === "all" || stage.key === state.statusFilter);
     })
     .sort((a, b) => {
-      const rank = { review: 0, duplicate: 1, approval: 2, notice: 3, reschedule: 4, open: 5, scheduled: 6 };
+      const rank = { emergency: 0, review: 1, duplicate: 2, approval: 3, notice: 4, reschedule: 5, open: 6, scheduled: 7 };
       return (rank[stageFor(a).key] ?? 9) - (rank[stageFor(b).key] ?? 9) || String(a.reported).localeCompare(String(b.reported));
     });
 
@@ -1025,12 +1048,20 @@ function renderTenantForm() {
     return renderAccessRequired("Private link required to submit a repair", "The public page can be viewed safely, but it cannot add or change shared records.");
   }
   if (state.tenantReceipt) {
+    const receipt =
+      typeof state.tenantReceipt === "object"
+        ? state.tenantReceipt
+        : { id: state.tenantReceipt, emergency: false, reason: "" };
     return `
-      <div class="panel success-panel">
-        <div class="success-mark">✓</div>
-        <p class="eyebrow">Request received in this demonstration</p>
-        <h2>Reference #${escapeHtml(displayJobId(state.tenantReceipt))}</h2>
-        <p>The request appeared once in Kofi’s queue as “Needs review.” No real message was sent and no real tenant data should be entered here.</p>
+      <div class="panel success-panel ${receipt.emergency ? "emergency-receipt" : ""}">
+        <div class="success-mark">${receipt.emergency ? "!" : "✓"}</div>
+        <p class="eyebrow">${receipt.emergency ? "Emergency rule matched" : "Request received in this demonstration"}</p>
+        <h2>${receipt.emergency ? "Gus on-call alert prepared" : `Reference #${escapeHtml(displayJobId(receipt.id))}`}</h2>
+        <p>${
+          receipt.emergency
+            ? `Reference #${escapeHtml(displayJobId(receipt.id))} was added once to Kofi’s queue as “Emergency · on-call” for a same-day response because it reports ${escapeHtml(receipt.reason)}. This is simulated; no real alert was sent.`
+            : "The request appeared once in Kofi’s queue as “Needs review.” No real message was sent and no real tenant data should be entered here."
+        }</p>
         <button class="button" type="button" data-action="another-tenant-report">Report another problem</button>
       </div>
     `;
@@ -1048,9 +1079,10 @@ function renderTenantForm() {
           <label class="field">Best contact method<select name="contact"><option>Phone</option><option>Email</option><option>Text</option></select></label>
           <label class="field">Building address<input name="building" required placeholder="Example: 41 Harlow St" /></label>
           <label class="field">Unit<input name="unit" required placeholder="Example: 6" /></label>
-          <label class="field">Type of problem<select name="type"><option value="plumbing">Plumbing</option><option value="heat">Heat</option><option value="electrical">Electrical</option><option value="appliance">Appliance</option><option value="door/lock">Door or lock</option><option value="pests">Pests</option><option value="other">Other</option></select></label>
+          <label class="field">Type of problem<select name="type"><optgroup label="Emergency — same-day on-call"><option value="water coming in">Water coming into the home</option><option value="no heat">No heat anywhere</option><option value="no power">No power</option><option value="lockout">Locked out</option></optgroup><optgroup label="Other repairs"><option value="plumbing" selected>Plumbing</option><option value="heat">Heating problem, but some heat remains</option><option value="electrical">Electrical problem, but some power remains</option><option value="appliance">Appliance</option><option value="door/lock">Door or lock repair, but not locked out</option><option value="pests">Pests</option><option value="other">Other</option></optgroup></select></label>
           <label class="field">Pets at the unit?<select name="pets"><option value="No pets reported">No</option><option value="Pet at unit">Yes</option><option value="Not answered">Prefer not to say</option></select></label>
           <label class="field full">What is happening?<textarea name="what" required placeholder="Describe the problem and where it is"></textarea></label>
+          <div class="info-note emergency-rule-note field full"><span>!</span><p><strong>Emergency rule:</strong> Water coming in, no heat, no power or a lockout goes straight to Gus’s simulated on-call list for a same-day response.</p></div>
           <fieldset class="field full" style="border:0;padding:0;margin:0">
             <legend>May Gus enter if nobody is home?</legend>
             <div class="radio-line">
@@ -1152,6 +1184,14 @@ function renderVisits() {
 function renderGusMorningList() {
   const testMoment = parseDate(state.testTime);
   const testDay = dateOnly(testMoment);
+  const onCall = openJobs()
+    .filter(
+      (job) =>
+        isKestrelEmergency(job) &&
+        dateOnly(job.reported) === testDay &&
+        (!testMoment || !parseDate(job.reported) || parseDate(job.reported) <= testMoment),
+    )
+    .sort((a, b) => String(a.reported).localeCompare(String(b.reported)));
   const scheduled = openJobs()
     .filter((job) => job.nextVisit && dateOnly(job.nextVisit) === testDay)
     .sort((a, b) => String(a.visitTime || "09:00").localeCompare(String(b.visitTime || "09:00")));
@@ -1175,6 +1215,11 @@ function renderGusMorningList() {
       <section class="phone-preview" aria-labelledby="gus-text-title">
         <div class="phone-top"><span>Messages</span><strong>Gus</strong><span>Now</span></div>
         <div class="phone-body">
+          ${
+            onCall.length
+              ? `<div class="on-call-alert"><strong>ON-CALL · SAME DAY</strong><div>${onCall.map(gusOnCallLine).join("")}</div><small>${onCall.length} simulated emergency alert${onCall.length === 1 ? "" : "s"}</small></div>`
+              : ""
+          }
           <div class="gus-bubble">
             <strong id="gus-text-title">Morning Gus · ${escapeHtml(displayDate(testDay, { year: true }))}</strong>
             ${
@@ -1188,8 +1233,9 @@ function renderGusMorningList() {
       </section>
       <aside class="panel morning-rules">
         <p class="eyebrow">Kestrel check</p>
-        <h2>${ready.length} visit${ready.length === 1 ? "" : "s"} ready for Gus</h2>
+        <h2>${onCall.length ? `${onCall.length} on-call · ` : ""}${ready.length} visit${ready.length === 1 ? "" : "s"} ready</h2>
         <ul class="rule-list">
+          <li><span>✓</span>Water coming in, no heat, no power and lockouts go to the same-day on-call list.</li>
           <li><span>✓</span>Only visits with 24 hours’ written notice appear in his text.</li>
           <li><span>✓</span>The list is ordered by visit time.</li>
           <li><span>✓</span>Gus does not enter updates or open an email inbox.</li>
@@ -1214,6 +1260,16 @@ function gusTextLine(job, isNext) {
       </div>
       ${isNext ? `<em>Next</em>` : ""}
     </div>
+  `;
+}
+
+function gusOnCallLine(job) {
+  return `
+    <article>
+      <span>${escapeHtml(displayDateTime(job.reported))}</span>
+      <strong>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</strong>
+      <p>${escapeHtml(job.what)}</p>
+    </article>
   `;
 }
 
@@ -1375,7 +1431,7 @@ function openNewRequest() {
         <label class="field">Source<select name="channel"><option>phone</option><option>voicemail</option><option>email</option><option>text-to-Gus</option><option>web form</option></select></label>
         <label class="field">Building<input name="building" required /></label>
         <label class="field">Unit<input name="unit" required /></label>
-        <label class="field">Problem type<select name="type"><option>plumbing</option><option>heat</option><option>electrical</option><option>appliance</option><option>door/lock</option><option>pests</option><option>other</option></select></label>
+        <label class="field">Problem type<select name="type"><optgroup label="Emergency — same-day on-call"><option value="water coming in">water coming in</option><option value="no heat">no heat</option><option value="no power">no power</option><option value="lockout">lockout</option></optgroup><optgroup label="Other repairs"><option value="plumbing" selected>plumbing</option><option value="heat">heat — some heat remains</option><option value="electrical">electrical — some power remains</option><option value="appliance">appliance</option><option value="door/lock">door/lock — not locked out</option><option value="pests">pests</option><option value="other">other</option></optgroup></select></label>
         <label class="field">Priority<select name="priority"><option value="">Needs review</option><option value="normal">Normal</option><option value="emergency">Emergency</option></select></label>
         <label class="field">Pets<select name="pets"><option value="">Not recorded</option><option>No pets reported</option><option>Pet at unit</option></select></label>
         <label class="field">Entry permission<select name="access"><option value="">Not recorded</option><option>Yes, permission recorded</option><option>No, arrange access</option><option>Kofi must confirm</option></select></label>
@@ -1535,6 +1591,18 @@ function ownerDecision(jobId) {
 
 async function addRequest(values, channelOverride = "") {
   const now = (state.testTime || datetimeLocalValue(new Date())).replace("T", " ");
+  const emergencyReason = kestrelEmergencyReason({ type: values.type, what: values.what });
+  const requestedPriority = values.priority || "";
+  const priority = emergencyReason ? "emergency" : requestedPriority === "emergency" ? "" : requestedPriority;
+  const notes = [
+    values.contact ? `Preferred contact: ${values.contact}` : "",
+    emergencyReason ? `Emergency rule matched: ${emergencyReason}. Simulated Gus on-call alert prepared for same-day response.` : "",
+    requestedPriority === "emergency" && !emergencyReason
+      ? "Emergency was selected, but the report did not match Kestrel's four emergency conditions; priority needs review."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
   const job = normalizeJob({
     req: "",
     reported: now,
@@ -1544,10 +1612,11 @@ async function addRequest(values, channelOverride = "") {
     tenant: values.tenant,
     what_they_said: values.what,
     type: values.type || "other",
-    priority: values.priority || "",
+    tenant_said_urgent: emergencyReason ? "yes" : "",
+    priority,
     pets: values.pets || "",
     access_permission: values.access || "",
-    notes: values.contact ? `Preferred contact: ${values.contact}` : "",
+    notes,
   });
   return createRepair(job);
 }
@@ -1779,7 +1848,14 @@ document.addEventListener("submit", async (event) => {
       state.formDirty = false;
       closeModal();
       switchView("requests");
-      showToast("Request entered once", matches > 0 ? `${matches} possible open match${matches === 1 ? "" : "es"} flagged for Kofi.` : "It is visible as Needs review until Kofi assesses priority.");
+      showToast(
+        isKestrelEmergency(job) ? "Emergency routed to on-call" : "Request entered once",
+        isKestrelEmergency(job)
+          ? `Same-day Gus alert prepared for ${kestrelEmergencyReason(job)}. No real alert was sent.`
+          : matches > 0
+            ? `${matches} possible open match${matches === 1 ? "" : "es"} flagged for Kofi.`
+            : "It is visible as Needs review until Kofi assesses priority.",
+      );
     } catch (error) {
       showToast("Could not save the request", error.message || "Check the shared database connection.", "error");
     }
@@ -1787,7 +1863,11 @@ document.addEventListener("submit", async (event) => {
   if (form.id === "tenant-report-form") {
     try {
       const job = await addRequest(formValues(form), "web form");
-      state.tenantReceipt = job.id;
+      state.tenantReceipt = {
+        id: job.id,
+        emergency: isKestrelEmergency(job),
+        reason: kestrelEmergencyReason(job),
+      };
       state.formDirty = false;
       renderActiveView();
     } catch (error) {

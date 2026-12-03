@@ -1374,6 +1374,27 @@ tbody tr:hover {
   font-size: 0.75rem;
 }
 
+.success-panel.emergency-receipt {
+  border-color: #e6b9b2;
+  background: linear-gradient(180deg, #fff, #fff8f7);
+}
+
+.emergency-receipt .success-mark {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.emergency-rule-note {
+  border: 1px solid #efd0cb;
+  background: #fff8f7;
+  color: #77362e;
+}
+
+.emergency-rule-note > span {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
 .schedule-layout {
   display: grid;
   grid-template-columns: minmax(340px, 0.9fr) minmax(520px, 1.25fr);
@@ -1439,6 +1460,50 @@ tbody tr:hover {
 
 .gus-bubble > p {
   margin-bottom: 0;
+}
+
+.on-call-alert {
+  max-width: 94%;
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid #e8bdb6;
+  border-radius: 14px 14px 14px 4px;
+  background: #fff4f2;
+  box-shadow: var(--shadow-sm);
+}
+
+.on-call-alert > strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--red);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+}
+
+.on-call-alert article {
+  display: grid;
+  gap: 2px;
+  padding: 9px 0;
+  border-top: 1px solid #f0d7d2;
+}
+
+.on-call-alert article:first-child {
+  border-top: 0;
+}
+
+.on-call-alert article > span,
+.on-call-alert > small {
+  color: #8b5a53;
+  font-size: 0.64rem;
+}
+
+.on-call-alert article strong {
+  font-size: 0.76rem;
+}
+
+.on-call-alert article p {
+  margin: 0;
+  font-size: 0.7rem;
 }
 
 .gus-text-jobs {
@@ -2242,6 +2307,10 @@ tbody tr:hover {
   }
 
   .gus-bubble {
+    max-width: 100%;
+  }
+
+  .on-call-alert {
     max-width: 100%;
   }
 
