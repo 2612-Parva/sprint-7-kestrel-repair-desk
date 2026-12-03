@@ -1395,6 +1395,66 @@ tbody tr:hover {
   color: var(--red);
 }
 
+.tenant-visits {
+  margin-bottom: 18px;
+  padding: 20px;
+}
+
+.tenant-visits > div:first-child p {
+  margin-bottom: 0;
+}
+
+.tenant-visit-list {
+  display: grid;
+  gap: 9px;
+  margin-top: 15px;
+}
+
+.tenant-visit-list article {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.7fr) minmax(220px, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f9fbfa;
+}
+
+.tenant-visit-list strong,
+.tenant-visit-list span {
+  display: block;
+}
+
+.tenant-visit-list strong {
+  font-size: 0.74rem;
+}
+
+.tenant-visit-list span {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.tenant-visit-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.tenant-action-result {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--green-soft);
+  color: var(--forest);
+}
+
+.tenant-action-result p {
+  margin: 3px 0 0;
+  color: inherit;
+  font-size: 0.68rem;
+}
+
 .schedule-layout {
   display: grid;
   grid-template-columns: minmax(340px, 0.9fr) minmax(520px, 1.25fr);
@@ -1506,6 +1566,45 @@ tbody tr:hover {
   font-size: 0.7rem;
 }
 
+.gus-exception-alert {
+  max-width: 94%;
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid #e7c56e;
+  border-radius: 14px 14px 14px 4px;
+  background: #fff8e6;
+  box-shadow: var(--shadow-sm);
+}
+
+.gus-exception-alert > strong {
+  display: block;
+  margin-bottom: 7px;
+  color: #825110;
+  font-size: 0.68rem;
+  letter-spacing: 0.07em;
+}
+
+.gus-exception-alert article {
+  padding: 8px 0;
+  border-top: 1px solid #edd99f;
+}
+
+.gus-exception-alert article:first-of-type {
+  border-top: 0;
+}
+
+.gus-exception-alert article strong {
+  display: block;
+  font-size: 0.74rem;
+}
+
+.gus-exception-alert article p,
+.gus-exception-alert > small {
+  margin: 2px 0 0;
+  color: #76562b;
+  font-size: 0.66rem;
+}
+
 .gus-text-jobs {
   display: grid;
   gap: 8px;
@@ -1525,6 +1624,21 @@ tbody tr:hover {
 .gus-text-line.next {
   border-color: #8fb9a5;
   background: var(--green-soft);
+}
+
+.gus-text-line.cancelled {
+  border-color: #e7c56e;
+  background: #fff8e6;
+  opacity: 0.78;
+}
+
+.gus-text-line.cancelled strong,
+.gus-text-line.cancelled p {
+  text-decoration: line-through;
+}
+
+.gus-text-line.cancelled em {
+  background: var(--amber);
 }
 
 .gus-text-line > span {
@@ -2312,6 +2426,22 @@ tbody tr:hover {
 
   .on-call-alert {
     max-width: 100%;
+  }
+
+  .gus-exception-alert {
+    max-width: 100%;
+  }
+
+  .tenant-visit-list article {
+    grid-template-columns: 1fr;
+  }
+
+  .tenant-visit-actions {
+    width: 100%;
+  }
+
+  .tenant-visit-actions button {
+    flex: 1;
   }
 
   .search {

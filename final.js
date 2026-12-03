@@ -2,8 +2,9 @@ const SOURCE_FILE = "kofi-request-sheet.csv";
 const SUPABASE_URL = "https://hzppgiusaxrnnasiwmfy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lHh--_GW_D9ghuyM-y2AAw_X7UJJv14";
 const database = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-const DEMO_ACCESS_TOKEN = new URLSearchParams(window.location.search).get("access") || "";
-const initialTestTime = new Date();
+const pageParams = new URLSearchParams(window.location.search);
+const DEMO_ACCESS_TOKEN = pageParams.get("access") || "";
+const initialTestTime = parseDate(pageParams.get("at")) || new Date();
 const initialVisitTime = addHours(initialTestTime, 25);
 
 const viewTitles = {
@@ -558,16 +559,131 @@ function normalizeText(value) {
 }
 
 function incidentKey(job) {
-  const key = [job.building, job.unit, job.tenant, job.type].map(normalizeText).join("|");
+  const describedTenant = normalizeText(job.what).match(/\bwriting for ([a-z0-9]+)/)?.[1] || "";
+  const tenantKey = describedTenant || normalizeText(job.tenant).replace(/\bper gus\b/g, "").trim().split(" ")[0] || "";
+  const key = [job.building, job.unit, tenantKey, job.type].map(normalizeText).join("|");
   return key.replaceAll("|", "") ? key : `job-${job.id}`;
 }
 
+function statedMoment() {
+  return parseDate(state.testTime) || new Date();
+}
+
+function markerValue(job, name) {
+  return markerValues(job, name).at(-1) || "";
+}
+
+function markerValues(job, name) {
+  const pattern = new RegExp(`\\[${name}=([^\\]]+)\\]`, "gi");
+  return [...String(job?.notes || "").matchAll(pattern)].map((match) => match[1]);
+}
+
+function mutableRecordFields(job) {
+  return {
+    priority: job.priority || "",
+    quote: job.quote ?? "",
+    landlordOk: job.landlordOk || "",
+    visits: job.visits || "",
+    tenantStatus: job.tenantStatus || "",
+    done: job.done || "",
+  };
+}
+
+function stateHistoryNote(job) {
+  return `[STATE_PREVIOUS|AT=${state.testTime}|DATA=${encodeURIComponent(JSON.stringify(mutableRecordFields(job)))}]`;
+}
+
+function effectiveRecord(job, moment = statedMoment()) {
+  const record = mutableRecordFields(job);
+  const pattern = /\[STATE_PREVIOUS\|AT=([^|]+)\|DATA=([^\]]+)\]/g;
+  [...String(job?.notes || "").matchAll(pattern)]
+    .map((match) => {
+      try {
+        return { at: parseDate(match[1]), data: JSON.parse(decodeURIComponent(match[2])) };
+      } catch {
+        return null;
+      }
+    })
+    .filter((entry) => entry?.at && entry.at > moment)
+    .sort((a, b) => b.at - a.at)
+    .forEach((entry) => Object.assign(record, entry.data));
+  return applySourceTimeline(job, record, moment);
+}
+
+function monthDayMoment(job, value) {
+  const match = String(value || "").match(/(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const year = parseDate(job.reported)?.getFullYear() || statedMoment().getFullYear();
+  return new Date(year, Number(match[1]) - 1, Number(match[2]), 0, 0, 0, 0);
+}
+
+function applySourceTimeline(job, record, moment) {
+  const visits = String(record.visits || "")
+    .split(";")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  record.visits = visits
+    .filter((entry) => {
+      const eventDate = monthDayMoment(job, entry);
+      return !eventDate || eventDate <= moment;
+    })
+    .join("; ");
+
+  if (record.quote) {
+    const quotedEntry = visits.find((entry) => /quoted/i.test(entry));
+    const quotedAt = monthDayMoment(job, quotedEntry);
+    if (quotedAt && quotedAt > moment) record.quote = "";
+  }
+
+  const askedMatch = String(record.landlordOk || "").match(/asked\s+(\d{2}-\d{2})/i);
+  const askedAt = monthDayMoment(job, askedMatch?.[1]);
+  if (askedAt && askedAt > moment) {
+    record.landlordOk = "";
+  } else if (askedMatch) {
+    const decisionMatch = String(record.landlordOk).match(/(?:OK|declined)\s+(\d{2}-\d{2})/i);
+    const decisionAt = monthDayMoment(job, decisionMatch?.[1]);
+    if (decisionAt && decisionAt > moment) record.landlordOk = `asked ${askedMatch[1]}, no reply`;
+  }
+  return record;
+}
+
+function reportedByStatedTime(job) {
+  const reported = parseDate(job.reported);
+  return !reported || reported <= statedMoment();
+}
+
+function completedMoment(job) {
+  const exact = parseDate(markerValue(job, "COMPLETED_AT"));
+  if (exact) return exact;
+  const done = effectiveRecord(job).done;
+  if (!done) return null;
+  const date = parseDate(done);
+  if (!date) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(done).trim())) date.setHours(23, 59, 59, 999);
+  return date;
+}
+
+function isDoneAsOf(job, moment = statedMoment()) {
+  const completed = completedMoment(job);
+  return Boolean(completed && completed <= moment);
+}
+
+function isMergedAsOf(job, moment = statedMoment()) {
+  if (!job.mergedInto) return false;
+  const merged = parseDate(markerValue(job, "MERGED_AT"));
+  return !merged || merged <= moment;
+}
+
+function jobsAsOfStatedTime() {
+  return state.jobs.filter(reportedByStatedTime);
+}
+
 function openJobs() {
-  return state.jobs.filter((job) => !job.done && !job.mergedInto);
+  return jobsAsOfStatedTime().filter((job) => !isDoneAsOf(job) && !isMergedAsOf(job));
 }
 
 const followupPattern =
-  /following up|calling again|still waiting|still only|nobody.?s come|same problem|sorry to bother.*again|writing for.*still|still leaking|still broken/i;
+  /following up|calling again|still waiting|still only|nobody.?s come|same problem|sorry to bother.*again|writing for.*still|still leaking|still broken|it.?s back|it started again|this is happening again|happening again|back again/i;
 
 function priorMatchingRows(job) {
   const reported = parseDate(job.reported);
@@ -584,33 +700,76 @@ function priorMatchingRows(job) {
 }
 
 function isConservativeFollowup(job) {
+  const reviewedAt = parseDate(markerValue(job, "DUPLICATE_REVIEWED_AT"));
+  const reviewedAsOf = Boolean(job.duplicateReviewed && (!reviewedAt || reviewedAt <= statedMoment()));
   return (
-    !job.done &&
-    !job.mergedInto &&
-    !job.duplicateReviewed &&
+    !isDoneAsOf(job) &&
+    !isMergedAsOf(job) &&
+    !reviewedAsOf &&
     followupPattern.test(job.what) &&
     priorMatchingRows(job).length > 0
   );
 }
 
 function duplicateGroup(job) {
-  if (!job || job.done || job.mergedInto) return [];
-  const sameIncident = state.jobs.filter(
-    (candidate) => !candidate.mergedInto && incidentKey(candidate) === incidentKey(job),
+  if (!job || isDoneAsOf(job) || isMergedAsOf(job) || !reportedByStatedTime(job)) return [];
+  const sameIncident = jobsAsOfStatedTime().filter(
+    (candidate) =>
+      !isDoneAsOf(candidate) &&
+      !isMergedAsOf(candidate) &&
+      incidentKey(candidate) === incidentKey(job),
   );
   const hasOpenFollowup = sameIncident.some(isConservativeFollowup);
   return hasOpenFollowup ? sameIncident : [];
 }
 
 function hasPendingOwner(job) {
-  if (!job.quote) return false;
-  return !job.landlordOk || /no reply/i.test(job.landlordOk);
+  const record = effectiveRecord(job);
+  if (!record.quote || Number(record.quote) <= 300) return false;
+  return !/\bOK\b/i.test(record.landlordOk) && !/declined/i.test(record.landlordOk);
 }
 
-function validWrittenNotice(job) {
-  if (!job.nextVisit || !job.noticeSent) return false;
-  const notice = parseDate(job.noticeSent);
-  const visit = parseDate(`${dateOnly(job.nextVisit)}T${job.visitTime || "09:00"}`);
+function ownerBlocksWork(job) {
+  const record = effectiveRecord(job);
+  return Number(record.quote) > 300 && !/\bOK\b/i.test(record.landlordOk);
+}
+
+function scheduleHistory(job) {
+  const pattern = /\[SCHEDULE_PREVIOUS\|AT=([^|]+)\|DATE=([^|]*)\|TIME=([^|]*)\|NOTICE=([^\]]*)\]/g;
+  return [...String(job?.notes || "").matchAll(pattern)].map((match) => ({
+    at: parseDate(match[1]),
+    date: match[2] === "NONE" ? "" : match[2],
+    time: match[3] === "NONE" ? "" : match[3],
+    notice: match[4] === "NONE" ? "" : match[4],
+  }));
+}
+
+function effectiveSchedule(job, moment = statedMoment()) {
+  const schedule = {
+    date: job.nextVisit || "",
+    time: job.visitTime || "",
+    notice: job.noticeSent || "",
+  };
+  scheduleHistory(job)
+    .filter((entry) => entry.at && entry.at > moment)
+    .sort((a, b) => b.at - a.at)
+    .forEach((entry) => {
+      schedule.date = entry.date;
+      schedule.time = entry.time;
+      schedule.notice = entry.notice;
+    });
+  return schedule;
+}
+
+function scheduleHistoryNote(job) {
+  return `[SCHEDULE_PREVIOUS|AT=${state.testTime}|DATE=${job.nextVisit || "NONE"}|TIME=${job.visitTime || "NONE"}|NOTICE=${job.noticeSent || "NONE"}]`;
+}
+
+function validWrittenNotice(job, moment = statedMoment()) {
+  const schedule = effectiveSchedule(job, moment);
+  if (!schedule.date || !schedule.notice) return false;
+  const notice = parseDate(schedule.notice);
+  const visit = parseDate(`${dateOnly(schedule.date)}T${schedule.time || "09:00"}`);
   if (!notice || !visit) return false;
   return visit.getTime() - notice.getTime() >= 86400000;
 }
@@ -632,50 +791,110 @@ function kestrelEmergencyReason(job) {
 }
 
 function isKestrelEmergency(job) {
-  return normalizeText(job?.priority) === "emergency" && Boolean(kestrelEmergencyReason(job));
+  return normalizeText(effectiveRecord(job).priority) === "emergency" && Boolean(kestrelEmergencyReason(job));
+}
+
+function nextBusinessDay(value) {
+  const date = parseDate(value);
+  if (!date) return null;
+  do {
+    date.setDate(date.getDate() + 1);
+  } while (date.getDay() === 0 || date.getDay() === 6);
+  date.setHours(17, 0, 0, 0);
+  return date;
+}
+
+function responseDue(job) {
+  return isKestrelEmergency(job) ? parseDate(job.reported) : nextBusinessDay(job.reported);
+}
+
+function displayBusinessDeadline(job) {
+  const due = responseDue(job);
+  if (!due) return "Response time not available";
+  return new Intl.DateTimeFormat("en-CA", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(due);
+}
+
+function hasRecordedResponse(job) {
+  const schedule = effectiveSchedule(job);
+  const record = effectiveRecord(job);
+  const responseRecorded = markerValues(job, "RESPONDED_AT")
+    .map(parseDate)
+    .some((value) => value && value <= statedMoment());
+  return Boolean(schedule.date || record.visits || record.quote || record.landlordOk || responseRecorded);
 }
 
 function stageFor(job) {
-  if (job.done) return { key: "complete", label: "Complete", tone: "green" };
-  if (!String(job.priority || "").trim()) return { key: "review", label: "Needs review", tone: "purple" };
+  const schedule = effectiveSchedule(job);
+  const record = effectiveRecord(job);
+  if (isDoneAsOf(job)) return { key: "complete", label: "Complete", tone: "green" };
+  if (!String(record.priority || "").trim()) return { key: "review", label: "Needs review", tone: "purple" };
   if (isKestrelEmergency(job)) return { key: "emergency", label: "Emergency · on-call", tone: "red" };
   if (duplicateGroup(job).length > 1) return { key: "duplicate", label: "Possible duplicate", tone: "red" };
   if (hasPendingOwner(job)) return { key: "approval", label: "Waiting on owner", tone: "amber" };
-  if (job.nextVisit && !validWrittenNotice(job)) return { key: "notice", label: "Needs written notice", tone: "red" };
-  if (job.nextVisit) return { key: "scheduled", label: "Scheduled", tone: "green" };
-  if (job.tenantStatus === "reschedule") return { key: "reschedule", label: "Needs reschedule", tone: "blue" };
+  if (ownerBlocksWork(job)) return { key: "declined", label: "Owner declined", tone: "red" };
+  if (schedule.date && !validWrittenNotice(job)) return { key: "notice", label: "Needs written notice", tone: "red" };
+  if (schedule.date) return { key: "scheduled", label: "Scheduled", tone: "green" };
+  if (record.tenantStatus === "reschedule") return { key: "reschedule", label: "Needs reschedule", tone: "blue" };
   return { key: "open", label: "Needs next action", tone: "blue" };
 }
 
 function nextActionFor(job) {
   const stage = stageFor(job);
-  if (stage.key === "review") return "Kofi assesses priority; request stays open";
+  const schedule = effectiveSchedule(job);
+  if (stage.key === "review") return `Kofi assesses priority; normal response due ${displayBusinessDeadline(job)}`;
   if (stage.key === "emergency") return `Gus on-call alert prepared for same-day response: ${kestrelEmergencyReason(job)}`;
   if (stage.key === "duplicate") return `Kofi reviews ${duplicateGroup(job).length} reports before any merge`;
-  if (stage.key === "approval") return `Waiting for ${job.landlord || "owner"} on ${job.quote ? `$${job.quote}` : "quote"}`;
+  if (stage.key === "approval") {
+    const quote = effectiveRecord(job).quote;
+    return `Waiting for ${job.landlord || "owner"} on ${quote ? `$${quote}` : "quote"}`;
+  }
+  if (stage.key === "declined") return "Owner declined this repair; do not order parts or schedule this plan";
   if (stage.key === "notice") return "Record 24 hours’ written notice before Gus attends";
-  if (stage.key === "scheduled") return `Visit ${displayDate(job.nextVisit)}${job.visitTime ? ` at ${job.visitTime}` : ""}`;
+  if (stage.key === "scheduled") return `Visit ${displayDate(schedule.date)}${schedule.time ? ` at ${schedule.time}` : ""}`;
   if (stage.key === "reschedule") return "Kofi chooses the next visit time";
+  if (!hasRecordedResponse(job)) {
+    const due = responseDue(job);
+    return due && statedMoment() > due
+      ? `Response overdue since ${displayBusinessDeadline(job)}`
+      : `Respond by ${displayBusinessDeadline(job)} (next business day)`;
+  }
   return "Choose and record the next action";
 }
 
 function metrics() {
-  const completedNormal = state.jobs.filter(
-    (job) => job.done && normalizeText(job.priority) === "normal" && parseDate(job.reported),
+  const asOfJobs = jobsAsOfStatedTime();
+  const completedNormal = asOfJobs.filter(
+    (job) => isDoneAsOf(job) && normalizeText(effectiveRecord(job).priority) === "normal" && parseDate(job.reported),
   );
-  const normalDays = completedNormal.map((job) => daysBetween(job.reported, job.done));
-  const failedPattern = /no one home|tenant not expecting me|dog,\s*couldn.?t go in/i;
-  const failedAccessJobs = state.jobs.filter((job) => failedPattern.test(job.visits));
+  const normalDays = completedNormal.map((job) => daysBetween(job.reported, completedMoment(job)));
+  const failedPattern = /no one home|tenant not expecting me|could not get in|dog,\s*couldn.?t go in/i;
+  const failedAccessJobs = asOfJobs.filter((job) => failedPattern.test(effectiveRecord(job).visits));
   const withFailed = completedNormal
-    .filter((job) => failedPattern.test(job.visits))
-    .map((job) => daysBetween(job.reported, job.done));
+    .filter((job) => failedPattern.test(effectiveRecord(job).visits))
+    .map((job) => daysBetween(job.reported, completedMoment(job)));
   const withoutFailed = completedNormal
-    .filter((job) => !failedPattern.test(job.visits))
-    .map((job) => daysBetween(job.reported, job.done));
-  const emergencies = state.jobs.filter((job) => normalizeText(job.priority) === "emergency" && job.done);
-  const emergenciesWithinDay = emergencies.filter((job) => daysBetween(job.reported, job.done) <= 1);
-  const distinctOpen = Math.max(0, openJobs().length - openJobs().filter(isConservativeFollowup).length);
-  const pendingApprovals = state.jobs.filter(hasPendingOwner);
+    .filter((job) => !failedPattern.test(effectiveRecord(job).visits))
+    .map((job) => daysBetween(job.reported, completedMoment(job)));
+  const emergencies = asOfJobs.filter((job) => normalizeText(effectiveRecord(job).priority) === "emergency");
+  const emergenciesWithinDay = emergencies.filter(emergencyRespondedSameDay);
+  const open = openJobs();
+  const duplicateSets = new Map();
+  open.forEach((job) => {
+    const group = duplicateGroup(job);
+    if (group.length > 1) {
+      const key = group.map((item) => item.id).sort().join("|");
+      duplicateSets.set(key, group.length);
+    }
+  });
+  const duplicateReduction = [...duplicateSets.values()].reduce((sum, length) => sum + length - 1, 0);
+  const distinctOpen = Math.max(0, open.length - duplicateReduction);
+  const pendingApprovals = asOfJobs.filter(hasPendingOwner);
   return {
     completedNormal: completedNormal.length,
     normalMedian: median(normalDays),
@@ -686,27 +905,41 @@ function metrics() {
     emergencies: emergencies.length,
     emergenciesWithinDay: emergenciesWithinDay.length,
     distinctOpen,
-    openRows: openJobs().length,
+    openRows: open.length,
     pendingApprovals: pendingApprovals.length,
   };
 }
 
+function emergencyRespondedSameDay(job) {
+  const reported = parseDate(job.reported);
+  if (!reported) return false;
+  const respondedSameDay = markerValues(job, "RESPONDED_AT")
+    .map(parseDate)
+    .some((value) => value && value <= statedMoment() && dateOnly(value) === dateOnly(reported));
+  if (respondedSameDay) return true;
+  const completed = completedMoment(job);
+  if (/on[\s-]?call/i.test(effectiveRecord(job).visits)) {
+    return Boolean(completed && completed <= statedMoment() && dateOnly(completed) === dateOnly(reported));
+  }
+  return Boolean(completed && completed <= statedMoment() && dateOnly(completed) === dateOnly(reported));
+}
+
 function ownerAskedDate(job) {
-  const match = String(job.landlordOk).match(/asked\s+(\d{2})-(\d{2})/i);
+  const match = String(effectiveRecord(job).landlordOk).match(/asked\s+(\d{2})-(\d{2})/i);
   if (!match) return null;
   const year = parseDate(job.reported)?.getFullYear() || 2026;
   return new Date(year, Number(match[1]) - 1, Number(match[2]), 12);
 }
 
 function ownerOkDate(job) {
-  const match = String(job.landlordOk).match(/OK\s+(\d{2})-(\d{2})/i);
+  const match = String(effectiveRecord(job).landlordOk).match(/OK\s+(\d{2})-(\d{2})/i);
   if (!match) return null;
   const year = parseDate(job.reported)?.getFullYear() || 2026;
   return new Date(year, Number(match[1]) - 1, Number(match[2]), 12);
 }
 
 function approvalStats() {
-  const quoted = state.jobs.filter((job) => job.quote);
+  const quoted = jobsAsOfStatedTime().filter((job) => Number(effectiveRecord(job).quote) > 300);
   const pending = quoted.filter(hasPendingOwner);
   const repliedDays = quoted
     .map((job) => {
@@ -716,8 +949,8 @@ function approvalStats() {
     })
     .filter((value) => value !== null);
   const completedCycles = quoted
-    .filter((job) => job.done)
-    .map((job) => daysBetween(job.reported, job.done));
+    .filter(isDoneAsOf)
+    .map((job) => daysBetween(job.reported, completedMoment(job)));
   return {
     quoted,
     pending,
@@ -859,7 +1092,7 @@ function renderOverview() {
       ${metricCard("Distinct open jobs", values.distinctOpen, `${values.openRows} open rows before possible duplicates are grouped`, "↗")}
       ${metricCard("Normal repair time", `${values.normalMedian} days`, `report-to-done median; ${values.normalWithinTwo}/${values.completedNormal} within 2 days`, "◷")}
       ${metricCard("Rows with failed access", values.failedAccessRows, "no one home, not expecting Gus, or dog", "⌂")}
-      ${metricCard("Emergency response", `${values.emergenciesWithinDay} / ${values.emergencies}`, "completed within one calendar day", "✓")}
+      ${metricCard("Emergency response", `${values.emergenciesWithinDay} / ${values.emergencies}`, "same-day response recorded", "✓")}
     </div>
     <div class="dashboard-grid">
       <article class="panel panel-pad">
@@ -919,7 +1152,7 @@ function overviewActions() {
   const duplicate =
     jobs.find((job) => job.id === "90" && duplicateGroup(job).length > 1) ||
     jobs.find((job) => duplicateGroup(job).length > 1);
-  const review = jobs.find((job) => !job.priority);
+  const review = jobs.find((job) => !effectiveRecord(job).priority);
   const pending = jobs
     .filter(hasPendingOwner)
     .sort((a, b) => (ownerAskedDate(a) || asOfDate()) - (ownerAskedDate(b) || asOfDate()))[0];
@@ -1051,7 +1284,7 @@ function renderTenantForm() {
     const receipt =
       typeof state.tenantReceipt === "object"
         ? state.tenantReceipt
-        : { id: state.tenantReceipt, emergency: false, reason: "" };
+        : { id: state.tenantReceipt, emergency: false, reason: "", due: "" };
     return `
       <div class="panel success-panel ${receipt.emergency ? "emergency-receipt" : ""}">
         <div class="success-mark">${receipt.emergency ? "!" : "✓"}</div>
@@ -1060,7 +1293,7 @@ function renderTenantForm() {
         <p>${
           receipt.emergency
             ? `Reference #${escapeHtml(displayJobId(receipt.id))} was added once to Kofi’s queue as “Emergency · on-call” for a same-day response because it reports ${escapeHtml(receipt.reason)}. This is simulated; no real alert was sent.`
-            : "The request appeared once in Kofi’s queue as “Needs review.” No real message was sent and no real tenant data should be entered here."
+            : `The request appeared once in Kofi’s queue as “Needs review.” Kestrel’s normal-response deadline is ${escapeHtml(receipt.due || "the next business day")}. No real message was sent.`
         }</p>
         <button class="button" type="button" data-action="another-tenant-report">Report another problem</button>
       </div>
@@ -1071,6 +1304,7 @@ function renderTenantForm() {
       <div><p class="eyebrow">Optional tenant channel</p><h2>Report a repair</h2><p>This form adds one request directly to Kofi’s queue. Phone and voicemail remain available for tenants who cannot use it.</p></div>
       <span class="badge purple">No account or app download</span>
     </div>
+    ${renderTenantVisitActions()}
     <div class="form-layout">
       <form class="panel form-card" id="tenant-report-form">
         <header><h2>Tell Kestrel what is wrong</h2><p>For this simulated tool, use demonstration information only.</p></header>
@@ -1112,6 +1346,51 @@ function renderTenantForm() {
   `;
 }
 
+function renderTenantVisitActions() {
+  const scheduled = openJobs()
+    .map((job) => ({ job, schedule: effectiveSchedule(job) }))
+    .filter(({ job, schedule }) => schedule.date && validWrittenNotice(job) && dateOnly(schedule.date) >= dateOnly(state.testTime))
+    .sort((a, b) => `${a.schedule.date}T${a.schedule.time || "09:00"}`.localeCompare(`${b.schedule.date}T${b.schedule.time || "09:00"}`));
+  const resultJob = state.jobs.find((job) => job.id === state.selectedJobId);
+  const result = state.lastReply
+    ? `<div class="tenant-action-result"><strong>${
+        state.lastReply === "confirm" ? "Visit confirmed" : state.lastReply === "cancel" ? "Cancellation recorded" : "Change requested"
+      }</strong><p>${
+        state.lastReply === "confirm"
+          ? "Kofi can see the confirmation on this repair."
+          : `Kofi will rebook the existing repair.${gusAlertPreparedAsOf(resultJob) ? " Gus’s exception alert was prepared because his morning list had already been sent." : " No extra Gus text was needed before the morning list."}`
+      }</p></div>`
+    : "";
+  if (!scheduled.length && !result) return "";
+  return `
+    <section class="panel tenant-visits" aria-labelledby="tenant-visits-title">
+      <div>
+        <p class="eyebrow">Already have a visit?</p>
+        <h2 id="tenant-visits-title">Confirm, change or cancel</h2>
+        <p>Choose the matching demonstration visit. The change stays on the same repair.</p>
+      </div>
+      ${result}
+      <div class="tenant-visit-list">
+        ${scheduled
+          .map(
+            ({ job, schedule }) => `
+              <article>
+                <div><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</span></div>
+                <div><strong>${escapeHtml(displayDate(schedule.date))} · ${escapeHtml(schedule.time || "09:00")}</strong><span>${escapeHtml(job.what)}</span></div>
+                <div class="tenant-visit-actions">
+                  <button class="small-button" type="button" data-action="tenant-reply" data-reply="confirm" data-id="${escapeHtml(job.id)}">Confirm</button>
+                  <button class="small-button" type="button" data-action="tenant-reply" data-reply="change" data-id="${escapeHtml(job.id)}">Change</button>
+                  <button class="small-button" type="button" data-action="tenant-reply" data-reply="cancel" data-id="${escapeHtml(job.id)}">Cancel</button>
+                </div>
+              </article>
+            `,
+          )
+          .join("")}
+      </div>
+    </section>
+  `;
+}
+
 function channelIcon(name) {
   const icons = {
     routes: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM7 9v2a2 2 0 0 0 2 2h2m6-4v2a2 2 0 0 1-2 2h-2"/></svg>`,
@@ -1132,7 +1411,7 @@ function renderVisits() {
   if (!state.canEdit) {
     return renderAccessRequired("Private link required to plan visits", "Visit schedules and message previews can only be changed from the protected Friday workspace.");
   }
-  const candidates = openJobs().filter((job) => !hasPendingOwner(job) && String(job.priority || "").trim());
+  const candidates = openJobs().filter((job) => !ownerBlocksWork(job) && String(effectiveRecord(job).priority || "").trim());
   if (!state.selectedJobId || !candidates.some((job) => job.id === state.selectedJobId)) {
     state.selectedJobId = candidates.find((job) => job.id === "90")?.id || candidates[0]?.id || null;
   }
@@ -1158,7 +1437,7 @@ function renderVisits() {
           <div><span>Address</span><strong>${escapeHtml(job.building)}, Unit ${escapeHtml(job.unit)}</strong></div>
           <div><span>Access</span><strong>${escapeHtml(job.accessPermission || "Kofi must confirm")}</strong></div>
           <div><span>Pets</span><strong>${escapeHtml(job.pets || "Not recorded")}</strong></div>
-          <div><span>Last visit</span><strong>${escapeHtml(job.visits || "No visit recorded")}</strong></div>
+          <div><span>Last visit</span><strong>${escapeHtml(effectiveRecord(job).visits || "No visit recorded")}</strong></div>
         </div>
         <div class="form-grid">
           <label class="field">Visit date<input id="visit-date" type="date" required value="${escapeHtml(state.scheduleDraft.date)}" /></label>
@@ -1184,6 +1463,8 @@ function renderVisits() {
 function renderGusMorningList() {
   const testMoment = parseDate(state.testTime);
   const testDay = dateOnly(testMoment);
+  const morningMoment = parseDate(`${testDay}T08:00`);
+  const snapshotMoment = testMoment && morningMoment && testMoment < morningMoment ? testMoment : morningMoment;
   const onCall = openJobs()
     .filter(
       (job) =>
@@ -1192,13 +1473,23 @@ function renderGusMorningList() {
         (!testMoment || !parseDate(job.reported) || parseDate(job.reported) <= testMoment),
     )
     .sort((a, b) => String(a.reported).localeCompare(String(b.reported)));
-  const scheduled = openJobs()
-    .filter((job) => job.nextVisit && dateOnly(job.nextVisit) === testDay)
-    .sort((a, b) => String(a.visitTime || "09:00").localeCompare(String(b.visitTime || "09:00")));
-  const ready = scheduled.filter(validWrittenNotice);
-  const held = scheduled.filter((job) => !validWrittenNotice(job));
-  const nextJob = ready.find((job) => {
-    const visit = parseDate(`${testDay}T${job.visitTime || "09:00"}`);
+  const cancellations = cancellationAlertsForDay(testDay);
+  const cancelledIds = new Set(cancellations.map(({ job }) => job.id));
+  const scheduled = jobsAsOfStatedTime()
+    .filter(
+      (job) =>
+        (!parseDate(job.reported) || !snapshotMoment || parseDate(job.reported) <= snapshotMoment) &&
+        !isDoneAsOf(job, snapshotMoment) &&
+        !isMergedAsOf(job, snapshotMoment),
+    )
+    .map((job) => ({ job, schedule: effectiveSchedule(job, snapshotMoment) }))
+    .filter(({ schedule }) => schedule.date && dateOnly(schedule.date) === testDay)
+    .sort((a, b) => String(a.schedule.time || "09:00").localeCompare(String(b.schedule.time || "09:00")));
+  const ready = scheduled.filter(({ job }) => validWrittenNotice(job, snapshotMoment));
+  const actionableReady = ready.filter(({ job }) => !cancelledIds.has(job.id));
+  const held = scheduled.filter(({ job }) => !validWrittenNotice(job, snapshotMoment) && !cancelledIds.has(job.id));
+  const nextJob = actionableReady.find(({ schedule }) => {
+    const visit = parseDate(`${testDay}T${schedule.time || "09:00"}`);
     return visit && testMoment && visit >= testMoment;
   });
 
@@ -1220,20 +1511,25 @@ function renderGusMorningList() {
               ? `<div class="on-call-alert"><strong>ON-CALL · SAME DAY</strong><div>${onCall.map(gusOnCallLine).join("")}</div><small>${onCall.length} simulated emergency alert${onCall.length === 1 ? "" : "s"}</small></div>`
               : ""
           }
+          ${
+            cancellations.length
+              ? `<div class="gus-exception-alert"><strong>CHANGE AFTER MORNING LIST</strong>${cancellations.map(gusCancellationLine).join("")}<small>Simulated exception text · do not attend the cancelled visit</small></div>`
+              : ""
+          }
           <div class="gus-bubble">
             <strong id="gus-text-title">Morning Gus · ${escapeHtml(displayDate(testDay, { year: true }))}</strong>
             ${
               ready.length
-                ? `<div class="gus-text-jobs">${ready.map((job) => gusTextLine(job, job.id === nextJob?.id)).join("")}</div>`
+                ? `<div class="gus-text-jobs">${ready.map((entry) => gusTextLine(entry, entry.job.id === nextJob?.job.id, cancelledIds.has(entry.job.id))).join("")}</div>`
                 : `<p>No visits have been released for this day.</p>`
             }
           </div>
-          <p class="delivered-note">One simulated morning message · no real SMS sent</p>
+          <p class="delivered-note">${testMoment >= morningMoment ? "Morning list fixed at 8:00 a.m." : "Morning list preview for 8:00 a.m."} · no real SMS sent</p>
         </div>
       </section>
       <aside class="panel morning-rules">
         <p class="eyebrow">Kestrel check</p>
-        <h2>${onCall.length ? `${onCall.length} on-call · ` : ""}${ready.length} visit${ready.length === 1 ? "" : "s"} ready</h2>
+        <h2>${onCall.length ? `${onCall.length} on-call · ` : ""}${actionableReady.length} visit${actionableReady.length === 1 ? "" : "s"} ready${cancellations.length ? ` · ${cancellations.length} changed` : ""}</h2>
         <ul class="rule-list">
           <li><span>✓</span>Water coming in, no heat, no power and lockouts go to the same-day on-call list.</li>
           <li><span>✓</span>Only visits with 24 hours’ written notice appear in his text.</li>
@@ -1250,16 +1546,42 @@ function renderGusMorningList() {
   `;
 }
 
-function gusTextLine(job, isNext) {
+function gusTextLine({ job, schedule }, isNext, isCancelled = false) {
   return `
-    <div class="gus-text-line ${isNext ? "next" : ""}">
-      <span>${escapeHtml(job.visitTime || "09:00")}</span>
+    <div class="gus-text-line ${isNext ? "next" : ""} ${isCancelled ? "cancelled" : ""}">
+      <span>${escapeHtml(schedule.time || "09:00")}</span>
       <div>
         <strong>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</strong>
         <p>${escapeHtml(job.what)}</p>
       </div>
-      ${isNext ? `<em>Next</em>` : ""}
+      ${isCancelled ? `<em>Cancelled</em>` : isNext ? `<em>Next</em>` : ""}
     </div>
+  `;
+}
+
+function cancellationAlertsForDay(day) {
+  const pattern = /\[VISIT_CANCELLED\|AT=([^|]+)\|DATE=([^|]+)\|TIME=([^|]+)\|AFTER_MORNING=(true|false)(?:\|KIND=([^\]]+))?\]/g;
+  return jobsAsOfStatedTime()
+    .flatMap((job) =>
+      [...String(job.notes || "").matchAll(pattern)].map((match) => ({
+        job,
+        at: parseDate(match[1]),
+        date: match[2],
+        time: match[3] === "NONE" ? "" : match[3],
+        afterMorning: match[4] === "true",
+        kind: match[5] || "cancel",
+      })),
+    )
+    .filter((entry) => entry.afterMorning && entry.date === day && entry.at && entry.at <= statedMoment())
+    .sort((a, b) => a.at - b.at);
+}
+
+function gusCancellationLine({ job, time, kind }) {
+  return `
+    <article>
+      <strong>${escapeHtml(time || "Visit time not recorded")} · ${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</strong>
+      <p>${kind === "change" ? "Tenant needs another time." : "Tenant cancelled the visit."} Kofi will rebook it.</p>
+    </article>
   `;
 }
 
@@ -1313,12 +1635,27 @@ function messageCard(initial, title, subtitle, copy, gus) {
 }
 
 function renderReplyResult(reply) {
-  const copy = {
-    confirm: ["Tenant confirmed", "Kofi can see that access is expected. Written notice remains a separate check."],
-    change: ["Kofi must reschedule", "The requested change is on the same job row. Gus receives the new visit in his next morning list."],
-    cancel: ["Cancellation exception created", "Kofi was alerted to rebook, and Gus received one immediate cancellation text to prevent a wasted trip."],
-  }[reply];
+  const job = state.jobs.find((item) => item.id === state.selectedJobId);
+  const alerted = gusAlertPreparedAsOf(job);
+  const copy =
+    reply === "confirm"
+      ? ["Tenant confirmed", "Kofi can see that access is expected. Written notice remains a separate check."]
+      : alerted
+        ? [
+            reply === "cancel" ? "Cancellation exception created" : "Change exception created",
+            "Kofi will rebook the same job, and Gus’s immediate exception text was prepared because his morning list had already been sent.",
+          ]
+        : [
+            reply === "cancel" ? "Cancellation recorded" : "Kofi must reschedule",
+            "The change is on the same job row. It happened before the morning list, so no extra Gus text was needed.",
+          ];
   return `<div class="info-note"><span>✓</span><div><strong>${copy[0]}</strong><p>${copy[1]}</p></div></div>`;
+}
+
+function gusAlertPreparedAsOf(job) {
+  return markerValues(job, "LAST_GUS_ALERT")
+    .map(parseDate)
+    .some((value) => value && value <= statedMoment());
 }
 
 function renderApprovals() {
@@ -1343,14 +1680,15 @@ function renderApprovals() {
 function renderApprovalItem(job) {
   const asked = ownerAskedDate(job);
   const wait = asked ? daysBetween(asked, asOfDate()) : "—";
+  const record = effectiveRecord(job);
   return `
     <article class="approval-item">
       <div><span class="badge red">${wait} days without a recorded reply</span><h3>${escapeHtml(job.what)}</h3><p>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.tenant)}</p></div>
       <div class="approval-facts">
-        <div><span>Amount</span><strong>$${escapeHtml(job.quote)}</strong></div>
+        <div><span>Amount</span><strong>$${escapeHtml(record.quote)}</strong></div>
         <div><span>Landlord</span><strong>${escapeHtml(job.landlord || "Not recorded")}</strong></div>
         <div><span>Asked</span><strong>${asked ? displayDate(asked) : "Not recorded"}</strong></div>
-        <div><span>Latest record</span><strong>${escapeHtml(job.landlordOk || "No reply")}</strong></div>
+        <div><span>Latest record</span><strong>${escapeHtml(record.landlordOk || "No reply")}</strong></div>
       </div>
       <div class="approval-buttons">
         <button class="small-button" type="button" data-action="owner-brief" data-id="${escapeHtml(job.id)}">Marie’s call brief</button>
@@ -1446,23 +1784,30 @@ function openJob(jobId) {
   const job = state.jobs.find((item) => item.id === String(jobId));
   if (!job) return;
   const stage = stageFor(job);
+  const schedule = effectiveSchedule(job);
+  const record = effectiveRecord(job);
   openModal(`
     <p class="eyebrow">Repair #${escapeHtml(displayJobId(job.id))}</p>
     <h2 id="modal-title">${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</h2>
     <p class="modal-subtitle">${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</p>
     <div class="job-summary">
       <div><span>Stage</span><strong>${stage.label}</strong></div>
-      <div><span>Priority</span><strong>${escapeHtml(job.priority || "Needs review")}</strong></div>
+      <div><span>Priority</span><strong>${escapeHtml(record.priority || "Needs review")}</strong></div>
       <div><span>Source</span><strong>${escapeHtml(job.channel || "Not recorded")}</strong></div>
       <div><span>Reported</span><strong>${displayDateTime(job.reported)}</strong></div>
+      <div><span>Response deadline</span><strong>${isKestrelEmergency(job) ? "Same day" : escapeHtml(displayBusinessDeadline(job))}</strong></div>
       <div><span>Pets</span><strong>${escapeHtml(job.pets || "Not recorded")}</strong></div>
       <div><span>Entry permission</span><strong>${escapeHtml(job.accessPermission || "Not recorded")}</strong></div>
+      <div><span>Next visit</span><strong>${schedule.date ? `${escapeHtml(displayDate(schedule.date))} · ${escapeHtml(schedule.time || "09:00")}` : "Not scheduled"}</strong></div>
+      <div><span>Last result</span><strong>${escapeHtml(record.visits || "No visit result recorded")}</strong></div>
     </div>
     <div class="info-note"><span>→</span><p><strong>Next action:</strong> ${escapeHtml(nextActionFor(job))}</p></div>
+    ${ownerBlocksWork(job) ? `<div class="held-notice"><strong>Owner approval blocks work over $300</strong><p>Do not plan another visit, order parts or mark this repair complete until approval is recorded.</p></div>` : ""}
     <div class="modal-actions">
       <button class="button-quiet" type="button" data-action="close-modal">Close</button>
-      ${state.canEdit && !job.priority ? `<button class="button" type="button" data-action="review-priority" data-id="${escapeHtml(job.id)}">Review priority</button>` : ""}
-      ${state.canEdit && job.priority ? `<button class="button" type="button" data-action="schedule-job" data-id="${escapeHtml(job.id)}">Plan visit</button>` : ""}
+      ${state.canEdit && !record.priority ? `<button class="button" type="button" data-action="review-priority" data-id="${escapeHtml(job.id)}">Review priority</button>` : ""}
+      ${state.canEdit && record.priority && !ownerBlocksWork(job) ? `<button class="button" type="button" data-action="schedule-job" data-id="${escapeHtml(job.id)}">Plan visit</button>` : ""}
+      ${state.canEdit && record.priority && !ownerBlocksWork(job) ? `<button class="button" type="button" data-action="record-visit-result" data-id="${escapeHtml(job.id)}">Record visit result</button>` : ""}
     </div>
   `);
 }
@@ -1474,6 +1819,7 @@ function openPriorityReview(jobId) {
   }
   const job = state.jobs.find((item) => item.id === String(jobId));
   if (!job) return;
+  const priority = effectiveRecord(job).priority;
   openModal(`
     <p class="eyebrow">Kofi reviews · request stays visible</p>
     <h2 id="modal-title">Set priority for ${escapeHtml(job.tenant)}</h2>
@@ -1483,8 +1829,8 @@ function openPriorityReview(jobId) {
         <label class="field full">Priority
           <select name="priority" required>
             <option value="">Choose after review</option>
-            <option value="normal" ${normalizeText(job.priority) === "normal" ? "selected" : ""}>Normal</option>
-            <option value="emergency" ${normalizeText(job.priority) === "emergency" ? "selected" : ""}>Emergency</option>
+            <option value="normal" ${normalizeText(priority) === "normal" ? "selected" : ""}>Normal</option>
+            <option value="emergency" ${normalizeText(priority) === "emergency" ? "selected" : ""}>Emergency</option>
           </select>
         </label>
         <label class="field full">Review note
@@ -1497,6 +1843,38 @@ function openPriorityReview(jobId) {
   `, true);
 }
 
+function openVisitResult(jobId) {
+  if (!state.canEdit) {
+    showToast("Private link required", "Open the private Friday link to record a visit result.", "error");
+    return;
+  }
+  const job = state.jobs.find((item) => item.id === String(jobId));
+  if (!job) return;
+  const quote = effectiveRecord(job).quote;
+  openModal(`
+    <p class="eyebrow">Kofi updates the existing repair</p>
+    <h2 id="modal-title">Record Gus’s visit result</h2>
+    <p class="modal-subtitle">${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</p>
+    <form id="visit-result-form" data-id="${escapeHtml(job.id)}">
+      <div class="form-grid">
+        <label class="field">Result
+          <select name="result" required>
+            <option value="completed">Repair completed</option>
+            <option value="no-access">Could not get in</option>
+            <option value="part-needed">Part or quote needed</option>
+            <option value="unfinished">Not finished — rebook</option>
+          </select>
+        </label>
+        <label class="field">Date<input name="date" type="date" required value="${escapeHtml(dateOnly(state.testTime))}" /></label>
+        <label class="field">Quote amount, if known<input name="quote" type="number" min="0" step="0.01" value="${escapeHtml(quote || "")}" placeholder="Example: 320" /></label>
+        <label class="field full">Short result<textarea name="note" required placeholder="Example: Nobody home; left a door note"></textarea></label>
+      </div>
+      <div class="info-note"><span>i</span><p>This updates the same repair. A failed visit returns to Kofi for rebooking; a completed job receives its done date.</p></div>
+      <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Cancel</button><button class="button" type="submit">Save visit result</button></div>
+    </form>
+  `);
+}
+
 function openDuplicateReview(jobId) {
   const job = state.jobs.find((item) => item.id === String(jobId));
   const group = duplicateGroup(job);
@@ -1505,7 +1883,7 @@ function openDuplicateReview(jobId) {
     return;
   }
   const canonical = [...group]
-    .filter((item) => !item.done)
+    .filter((item) => !isDoneAsOf(item))
     .sort((a, b) => String(a.reported).localeCompare(String(b.reported)))[0];
   openModal(`
     <p class="eyebrow">Kofi decides · no automatic merge</p>
@@ -1518,15 +1896,33 @@ function openDuplicateReview(jobId) {
           (item) => `
             <article class="duplicate-row">
               <span>#${escapeHtml(displayJobId(item.id))} · ${displayDate(item.reported)}</span>
-              <div><strong>${item.id === canonical.id ? "Keep as the open job" : item.done ? "Earlier completed record" : `${escapeHtml(item.channel)} report`}</strong><p>${escapeHtml(item.what)}</p></div>
+              <div><strong>${item.id === canonical.id ? "Keep as the open job" : isDoneAsOf(item) ? "Earlier completed record" : `${escapeHtml(item.channel)} report`}</strong><p>${escapeHtml(item.what)}</p></div>
             </article>
           `,
         )
         .join("")}
     </div>
     <div class="info-note" style="margin-top:14px"><span>i</span><p>Merging keeps every source message in the job history. Nothing is deleted.</p></div>
-    <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Keep separate</button>${state.canEdit ? `<button class="button" type="button" data-action="merge-group" data-id="${escapeHtml(canonical.id)}">Approve merge into #${escapeHtml(displayJobId(canonical.id))}</button>` : ""}</div>
+    <div class="modal-actions">${state.canEdit ? `<button class="button-quiet" type="button" data-action="keep-group-separate" data-id="${escapeHtml(canonical.id)}">Keep separate</button>` : `<button class="button-quiet" type="button" data-action="close-modal">Close</button>`}${state.canEdit ? `<button class="button" type="button" data-action="merge-group" data-id="${escapeHtml(canonical.id)}">Approve merge into #${escapeHtml(displayJobId(canonical.id))}</button>` : ""}</div>
   `);
+}
+
+async function keepGroupSeparate(canonicalId) {
+  const canonical = state.jobs.find((job) => job.id === String(canonicalId));
+  const group = duplicateGroup(canonical);
+  if (!canonical || group.length < 2) return;
+  const updates = group.map((job) => ({
+    ...job,
+    duplicateReviewed: true,
+    notes: [job.notes, `[DUPLICATE_REVIEWED_AT=${state.testTime}]`, "Kofi reviewed this possible match and kept the repairs separate."]
+      .filter(Boolean)
+      .join(" | "),
+  }));
+  await saveWorkspace(updates);
+  closeModal();
+  renderActiveView();
+  if (state.activeView === "requests") renderQueueTable();
+  showToast("Repairs kept separate", "Kofi’s decision was saved, so this match will not keep returning.");
 }
 
 async function mergeGroup(canonicalId) {
@@ -1535,11 +1931,14 @@ async function mergeGroup(canonicalId) {
   if (!canonical || group.length < 2) return;
   canonical.sourceReports = [...new Set(group.flatMap((job) => job.sourceReports?.length ? job.sourceReports : [job.id]))];
   canonical.duplicateReviewed = true;
-  canonical.notes = [canonical.notes, ...group.filter((job) => job.id !== canonical.id).map((job) => `${job.reported} ${job.channel}: ${job.what}`)]
+  canonical.notes = [canonical.notes, `[MERGED_AT=${state.testTime}]`, `[DUPLICATE_REVIEWED_AT=${state.testTime}]`, ...group.filter((job) => job.id !== canonical.id).map((job) => `${job.reported} ${job.channel}: ${job.what}`)]
     .filter(Boolean)
     .join(" | ");
   group.forEach((job) => {
-    if (job.id !== canonical.id && !job.done) job.mergedInto = canonical.id;
+    if (job.id !== canonical.id && !isDoneAsOf(job)) {
+      job.mergedInto = canonical.id;
+      job.notes = [job.notes, `[MERGED_AT=${state.testTime}]`].filter(Boolean).join(" | ");
+    }
   });
   await saveWorkspace(group);
   closeModal();
@@ -1552,9 +1951,10 @@ function ownerBrief(jobId) {
   const job = state.jobs.find((item) => item.id === String(jobId));
   if (!job) return;
   const asked = ownerAskedDate(job);
+  const quote = effectiveRecord(job).quote;
   openModal(`
     <p class="eyebrow">Marie’s phone brief</p>
-    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · $${escapeHtml(job.quote)}</h2>
+    <h2 id="modal-title">${escapeHtml(job.landlord || "Owner")} · $${escapeHtml(quote)}</h2>
     <p class="modal-subtitle">Marie asked for the job, amount, landlord and date requested. She is not required to type notes after the call.</p>
     <div class="job-summary">
       <div><span>Job</span><strong>#${escapeHtml(displayJobId(job.id))} · ${escapeHtml(job.what)}</strong></div>
@@ -1596,6 +1996,7 @@ async function addRequest(values, channelOverride = "") {
   const priority = emergencyReason ? "emergency" : requestedPriority === "emergency" ? "" : requestedPriority;
   const notes = [
     values.contact ? `Preferred contact: ${values.contact}` : "",
+    emergencyReason ? `[RESPONDED_AT=${state.testTime}]` : "",
     emergencyReason ? `Emergency rule matched: ${emergencyReason}. Simulated Gus on-call alert prepared for same-day response.` : "",
     requestedPriority === "emergency" && !emergencyReason
       ? "Emergency was selected, but the report did not match Kestrel's four emergency conditions; priority needs review."
@@ -1625,6 +2026,56 @@ function formValues(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
 
+async function saveVisitResult(job, values) {
+  const priorRecord = effectiveRecord(job);
+  const resultingQuote = values.quote === "" ? Number(priorRecord.quote || 0) : Number(values.quote);
+  if (values.result === "completed" && resultingQuote > 300 && !/\bOK\b/i.test(priorRecord.landlordOk)) {
+    throw new Error("Owner approval must be recorded before completing work over $300.");
+  }
+  const updated = { ...job, ...effectiveRecord(job), ...{
+    nextVisit: effectiveSchedule(job).date,
+    visitTime: effectiveSchedule(job).time,
+    noticeSent: effectiveSchedule(job).notice,
+  } };
+  const resultLabels = {
+    completed: "completed",
+    "no-access": "could not get in",
+    "part-needed": "part or quote needed",
+    unfinished: "not finished",
+  };
+  const visitEntry = `${values.date.slice(5)} ${resultLabels[values.result]}: ${values.note}`;
+  const completedAt = values.date === dateOnly(state.testTime) ? state.testTime : `${values.date}T23:59`;
+  updated.notes = [
+    updated.notes,
+    stateHistoryNote(job),
+    scheduleHistoryNote(job),
+    `[RESPONDED_AT=${state.testTime}]`,
+    values.result === "completed" ? `[COMPLETED_AT=${completedAt}]` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+  updated.visits = [updated.visits, visitEntry].filter(Boolean).join("; ");
+  updated.nextVisit = "";
+  updated.visitTime = "";
+  updated.noticeSent = "";
+  if (values.quote !== "") {
+    updated.quote = values.quote;
+    if (Number(values.quote) > 300 && !updated.landlordOk) {
+      updated.landlordOk = `asked ${values.date.slice(5)}, no reply`;
+      updated.notes = [updated.notes, "Simulated owner approval request prepared; no real email was sent."].filter(Boolean).join(" | ");
+    }
+  }
+  if (values.result === "completed") {
+    updated.done = values.date;
+    updated.tenantStatus = "completed";
+  } else {
+    updated.done = "";
+    updated.tenantStatus = "reschedule";
+  }
+  await saveWorkspace([updated]);
+  return updated;
+}
+
 async function scheduleSelectedJob() {
   const job = state.jobs.find((item) => item.id === state.selectedJobId);
   if (!job) return;
@@ -1633,11 +2084,16 @@ async function scheduleSelectedJob() {
     showToast("Schedule not released", "Record at least 24 hours between written notice and the visit.");
     return;
   }
-  job.nextVisit = state.scheduleDraft.date;
-  job.noticeSent = state.scheduleDraft.notice;
-  job.visitTime = state.scheduleDraft.time;
-  job.tenantStatus = "pending confirmation";
-  await saveWorkspace([job]);
+  const updated = {
+    ...job,
+    ...effectiveRecord(job),
+    notes: [job.notes, stateHistoryNote(job), scheduleHistoryNote(job), `[RESPONDED_AT=${state.testTime}]`].filter(Boolean).join(" | "),
+    nextVisit: state.scheduleDraft.date,
+    noticeSent: state.scheduleDraft.notice,
+    visitTime: state.scheduleDraft.time,
+    tenantStatus: "pending confirmation",
+  };
+  await saveWorkspace([updated]);
   renderActiveView();
   showToast("Schedule saved once", "Tenant and Gus message previews were prepared. No real SMS was sent.");
 }
@@ -1645,19 +2101,53 @@ async function scheduleSelectedJob() {
 async function handleTenantReply(reply) {
   const job = state.jobs.find((item) => item.id === state.selectedJobId);
   if (!job) return;
+  const schedule = effectiveSchedule(job);
+  const updated = {
+    ...job,
+    ...effectiveRecord(job),
+    nextVisit: schedule.date,
+    visitTime: schedule.time,
+    noticeSent: schedule.notice,
+  };
   state.lastReply = reply;
   if (reply === "confirm") {
-    job.tenantStatus = "confirmed";
+    updated.tenantStatus = "confirmed";
+    updated.notes = [updated.notes, stateHistoryNote(job)].filter(Boolean).join(" | ");
   } else {
-    job.tenantStatus = "reschedule";
-    job.nextVisit = "";
-    job.noticeSent = "";
-    if (reply === "cancel") {
-      job.notes = [job.notes, "Tenant cancelled after morning list; immediate Gus exception text simulated"].filter(Boolean).join(" | ");
-    }
+    const visitDay = schedule.date ? dateOnly(schedule.date) : "";
+    const morning = visitDay ? parseDate(`${visitDay}T08:00`) : null;
+    const morningSchedule = morning ? effectiveSchedule(job, morning) : { date: "" };
+    const wasOnMorningList = Boolean(
+      morning &&
+      morningSchedule.date &&
+      dateOnly(morningSchedule.date) === visitDay &&
+      validWrittenNotice(job, morning),
+    );
+    const afterMorning = Boolean(morning && statedMoment() >= morning && wasOnMorningList);
+    updated.notes = [
+      updated.notes,
+      stateHistoryNote(job),
+      scheduleHistoryNote(job),
+      `[VISIT_CANCELLED|AT=${state.testTime}|DATE=${visitDay || "NONE"}|TIME=${schedule.time || "NONE"}|AFTER_MORNING=${afterMorning ? "true" : "false"}|KIND=${reply}]`,
+      afterMorning ? `[LAST_GUS_ALERT=${state.testTime}]` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+    updated.tenantStatus = "reschedule";
+    updated.nextVisit = "";
+    updated.visitTime = "";
+    updated.noticeSent = "";
   }
-  await saveWorkspace([job]);
+  await saveWorkspace([updated]);
   renderActiveView();
+  showToast(
+    reply === "confirm" ? "Visit confirmed" : reply === "cancel" ? "Cancellation recorded" : "Change requested",
+    reply === "confirm"
+      ? "Kofi can see the tenant confirmation."
+      : gusAlertPreparedAsOf(updated)
+        ? "Kofi will rebook it, and Gus’s post-morning exception alert was prepared."
+        : "Kofi will rebook it on the existing repair before the morning list is sent.",
+  );
 }
 
 function csvCell(value) {
@@ -1798,6 +2288,14 @@ document.addEventListener("click", async (event) => {
   if (action === "view-job") openJob(button.dataset.id);
   if (action === "review-duplicate") openDuplicateReview(button.dataset.id);
   if (action === "review-priority") openPriorityReview(button.dataset.id);
+  if (action === "record-visit-result") openVisitResult(button.dataset.id);
+  if (action === "keep-group-separate") {
+    try {
+      await keepGroupSeparate(button.dataset.id);
+    } catch (error) {
+      showToast("Could not save the review", error.message || "Check the shared database connection.", "error");
+    }
+  }
   if (action === "merge-group") {
     try {
       await mergeGroup(button.dataset.id);
@@ -1826,6 +2324,7 @@ document.addEventListener("click", async (event) => {
     renderActiveView();
   }
   if (action === "tenant-reply") {
+    if (button.dataset.id) state.selectedJobId = String(button.dataset.id);
     try {
       await handleTenantReply(button.dataset.reply);
     } catch (error) {
@@ -1867,6 +2366,7 @@ document.addEventListener("submit", async (event) => {
         id: job.id,
         emergency: isKestrelEmergency(job),
         reason: kestrelEmergencyReason(job),
+        due: displayBusinessDeadline(job),
       };
       state.formDirty = false;
       renderActiveView();
@@ -1886,12 +2386,19 @@ document.addEventListener("submit", async (event) => {
     const job = state.jobs.find((item) => item.id === form.dataset.id);
     if (!job) return;
     const values = formValues(form);
+    const emergencyReason = kestrelEmergencyReason(job);
+    if (values.priority === "emergency" && !emergencyReason) {
+      showToast("Not a Kestrel emergency", "Only water coming in, no heat, no power or a lockout can be marked Emergency.", "error");
+      if (submitButton?.isConnected) submitButton.disabled = false;
+      return;
+    }
     const updatedJob = {
       ...job,
-      priority: values.priority,
+      ...effectiveRecord(job),
+      priority: emergencyReason ? "emergency" : values.priority,
       notes: values.note
-        ? [job.notes, `Priority reviewed: ${values.priority}. ${values.note}`].filter(Boolean).join(" | ")
-        : job.notes,
+        ? [job.notes, stateHistoryNote(job), `[RESPONDED_AT=${state.testTime}]`, `Priority reviewed: ${emergencyReason ? "emergency" : values.priority}. ${values.note}`].filter(Boolean).join(" | ")
+        : [job.notes, stateHistoryNote(job), `[RESPONDED_AT=${state.testTime}]`].filter(Boolean).join(" | "),
     };
     try {
       await saveWorkspace([updatedJob]);
@@ -1899,27 +2406,48 @@ document.addEventListener("submit", async (event) => {
       closeModal();
       renderActiveView();
       if (state.activeView === "requests") renderQueueTable();
-      showToast("Priority saved", `Repair #${displayJobId(job.id)} remains visible as ${values.priority}.`);
+      showToast("Priority saved", `Repair #${displayJobId(job.id)} remains visible as ${emergencyReason ? "emergency" : values.priority}.`);
     } catch (error) {
       showToast("Could not save priority", error.message || "Check the shared database connection.", "error");
+    }
+  }
+  if (form.id === "visit-result-form") {
+    const job = state.jobs.find((item) => item.id === form.dataset.id);
+    if (!job) return;
+    const values = formValues(form);
+    try {
+      await saveVisitResult(job, values);
+      state.formDirty = false;
+      closeModal();
+      renderActiveView();
+      if (state.activeView === "requests") renderQueueTable();
+      showToast(
+        values.result === "completed" ? "Repair marked complete" : "Visit result saved",
+        values.result === "completed"
+          ? `Done date ${displayDate(values.date)} was saved on the existing repair.`
+          : "The repair remains open for Kofi’s next action.",
+      );
+    } catch (error) {
+      showToast("Could not save the visit result", error.message || "Check the shared database connection.", "error");
     }
   }
   if (form.id === "owner-decision-form") {
     const job = state.jobs.find((item) => item.id === form.dataset.id);
     if (!job) return;
     const values = formValues(form);
+    const updatedJob = { ...job, ...effectiveRecord(job) };
     const date = displayDate(values.date);
     const asked = ownerAskedDate(job);
     const askedCopy = asked ? `asked ${String(asked.getMonth() + 1).padStart(2, "0")}-${String(asked.getDate()).padStart(2, "0")}` : "approval";
-    job.landlordOk =
+    updatedJob.landlordOk =
       values.decision === "approved"
         ? `${askedCopy}, OK ${values.date.slice(5)}`
         : values.decision === "declined"
           ? `${askedCopy}, declined ${values.date.slice(5)}`
           : `${askedCopy}, no reply after Marie call ${values.date.slice(5)}`;
-    if (values.note) job.notes = [job.notes, `${date}: ${values.note}`].filter(Boolean).join(" | ");
+    updatedJob.notes = [job.notes, stateHistoryNote(job), values.note ? `${date}: ${values.note}` : ""].filter(Boolean).join(" | ");
     try {
-      await saveWorkspace([job]);
+      await saveWorkspace([updatedJob]);
       state.formDirty = false;
       closeModal();
       renderActiveView();
@@ -1966,6 +2494,9 @@ document.addEventListener("change", (event) => {
     if (!testMoment) return;
     const visit = addHours(testMoment, 25);
     state.testTime = datetimeLocalValue(testMoment);
+    const scenarioUrl = new URL(window.location.href);
+    scenarioUrl.searchParams.set("at", state.testTime);
+    window.history.replaceState({}, "", scenarioUrl);
     state.scheduleDraft = {
       ...state.scheduleDraft,
       date: dateInputValue(visit),
