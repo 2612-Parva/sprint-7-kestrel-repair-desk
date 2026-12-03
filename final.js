@@ -3,12 +3,15 @@ const SUPABASE_URL = "https://hzppgiusaxrnnasiwmfy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lHh--_GW_D9ghuyM-y2AAw_X7UJJv14";
 const database = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const DEMO_ACCESS_TOKEN = new URLSearchParams(window.location.search).get("access") || "";
+const initialTestTime = new Date();
+const initialVisitTime = addHours(initialTestTime, 25);
 
 const viewTitles = {
   overview: "Repair overview",
   requests: "Repair queue",
   tenant: "Report a repair",
   visits: "Visit planning",
+  gus: "Gus morning list",
   approvals: "Owner approvals",
   data: "Data backup",
 };
@@ -27,11 +30,12 @@ const state = {
   statusFilter: "all",
   selectedJobId: null,
   tenantReceipt: null,
+  testTime: datetimeLocalValue(initialTestTime),
   scheduleDraft: {
-    date: "2026-12-04",
-    time: "10:00",
+    date: dateInputValue(initialVisitTime),
+    time: timeInputValue(initialVisitTime),
     window: "2 hours",
-    notice: "2026-12-02T09:00",
+    notice: datetimeLocalValue(initialTestTime),
   },
   lastReply: null,
 };
@@ -454,10 +458,36 @@ function parseDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function dateOnly(value) {
-  const date = parseDate(value);
+function addHours(value, hours) {
+  const date = value instanceof Date ? new Date(value.getTime()) : parseDate(value);
+  if (!date) return new Date();
+  date.setTime(date.getTime() + Number(hours || 0) * 3600000);
+  return date;
+}
+
+function dateInputValue(value) {
+  const date = value instanceof Date ? value : parseDate(value);
   if (!date) return "";
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function timeInputValue(value) {
+  const date = value instanceof Date ? value : parseDate(value);
+  if (!date) return "";
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function datetimeLocalValue(value) {
+  const date = value instanceof Date ? value : parseDate(value);
+  if (!date) return "";
+  return `${dateInputValue(date)}T${timeInputValue(date)}`;
+}
+
+function dateOnly(value) {
+  return dateInputValue(value);
 }
 
 function daysBetween(startValue, endValue) {
@@ -477,6 +507,8 @@ function median(values) {
 }
 
 function asOfDate() {
+  const testMoment = parseDate(state.testTime);
+  if (testMoment) return testMoment;
   const dates = state.jobs
     .flatMap((job) => [parseDate(job.reported), parseDate(job.done)])
     .filter(Boolean)
@@ -500,6 +532,19 @@ function displayDateTime(value) {
   return new Intl.DateTimeFormat("en-CA", {
     month: "short",
     day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function displayTestDateTime(value) {
+  const date = parseDate(value);
+  if (!date) return "Test time not set";
+  return new Intl.DateTimeFormat("en-CA", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
@@ -676,6 +721,7 @@ function renderShell() {
           ${navButton("requests", "≡", "Repair queue", "open-count")}
           ${navButton("tenant", "＋", "Report a repair")}
           ${navButton("visits", "✦", "Visit planning")}
+          ${navButton("gus", "☀", "Gus morning list")}
           ${navButton("approvals", "$", "Owner approvals", "approval-count")}
           ${navButton("data", "⇩", "Data backup")}
         </nav>
@@ -692,8 +738,13 @@ function renderShell() {
       <div class="shell">
         <header class="topbar">
           <button class="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false">☰</button>
-          <div><p class="eyebrow">One workspace · enter each request once</p><h1 id="page-title"></h1></div>
+          <div class="page-heading"><p class="eyebrow">One workspace · enter each request once</p><h1 id="page-title"></h1></div>
           <div class="topbar-actions">
+            <label class="test-clock">
+              <span>Test date & time</span>
+              <input id="test-time" type="datetime-local" value="${escapeHtml(state.testTime)}" aria-describedby="test-time-help" />
+              <small id="test-time-help">Use the time stated in the task</small>
+            </label>
             <span class="data-state" id="data-state"></span>
             <button class="button-quiet" type="button" data-action="download-csv">Export CSV</button>
             ${state.canEdit ? `<button class="button" type="button" data-action="new-request">Add request</button>` : `<span class="access-pill">Read only</span>`}
@@ -737,6 +788,7 @@ function renderActiveView() {
     requests: renderRequests,
     tenant: renderTenantForm,
     visits: renderVisits,
+    gus: renderGusMorningList,
     approvals: renderApprovals,
     data: renderData,
   };
@@ -760,6 +812,19 @@ function renderOverview() {
   const owner = approvalStats();
   const actions = overviewActions();
   return `
+    <section class="role-start" aria-labelledby="role-start-title">
+      <div>
+        <p class="eyebrow">Start your task</p>
+        <h2 id="role-start-title">Who are you acting as?</h2>
+        <p>Choose your Kestrel person. No login, password or email inbox is needed.</p>
+      </div>
+      <div class="role-grid">
+        ${roleStartButton("tenant", "T", "Tenant", "Report a repair")}
+        ${roleStartButton("requests", "K", "Kofi", "Review the repair queue")}
+        ${roleStartButton("gus", "G", "Gus", "Read the morning list")}
+        ${roleStartButton("approvals", "M", "Marie", "Check owner delays")}
+      </div>
+    </section>
     <div class="banner">
       <div class="banner-icon" aria-hidden="true">!</div>
       <div>
@@ -794,6 +859,16 @@ function renderOverview() {
         <div class="evidence-note"><span>i</span><p>The 10-day figure measures the tenant’s full wait from report to done. Failed access and owner approval remain visible instead of being removed.</p></div>
       </aside>
     </div>
+  `;
+}
+
+function roleStartButton(view, initial, person, task) {
+  return `
+    <button class="role-card" type="button" data-view="${view}">
+      <span class="role-initial" aria-hidden="true">${initial}</span>
+      <span><strong>${person}</strong><small>${task}</small></span>
+      <span class="role-arrow" aria-hidden="true">→</span>
+    </button>
   `;
 }
 
@@ -1070,6 +1145,74 @@ function renderVisits() {
         ${messageCard("G", "Gus", "One morning text", preview.gus, true)}
         ${state.lastReply ? renderReplyResult(state.lastReply) : ""}
       </div>
+    </div>
+  `;
+}
+
+function renderGusMorningList() {
+  const testMoment = parseDate(state.testTime);
+  const testDay = dateOnly(testMoment);
+  const scheduled = openJobs()
+    .filter((job) => job.nextVisit && dateOnly(job.nextVisit) === testDay)
+    .sort((a, b) => String(a.visitTime || "09:00").localeCompare(String(b.visitTime || "09:00")));
+  const ready = scheduled.filter(validWrittenNotice);
+  const held = scheduled.filter((job) => !validWrittenNotice(job));
+  const nextJob = ready.find((job) => {
+    const visit = parseDate(`${testDay}T${job.visitTime || "09:00"}`);
+    return visit && testMoment && visit >= testMoment;
+  });
+
+  return `
+    <div class="section-intro">
+      <div>
+        <p class="eyebrow">One morning text · no Gus login</p>
+        <h2>Gus’s morning list</h2>
+        <p>This is the information Gus receives by text. He only needs the time, address, unit and problem.</p>
+      </div>
+      <span class="badge purple">${escapeHtml(displayTestDateTime(state.testTime))}</span>
+    </div>
+    <div class="gus-layout">
+      <section class="phone-preview" aria-labelledby="gus-text-title">
+        <div class="phone-top"><span>Messages</span><strong>Gus</strong><span>Now</span></div>
+        <div class="phone-body">
+          <div class="gus-bubble">
+            <strong id="gus-text-title">Morning Gus · ${escapeHtml(displayDate(testDay, { year: true }))}</strong>
+            ${
+              ready.length
+                ? `<div class="gus-text-jobs">${ready.map((job) => gusTextLine(job, job.id === nextJob?.id)).join("")}</div>`
+                : `<p>No visits have been released for this day.</p>`
+            }
+          </div>
+          <p class="delivered-note">One simulated morning message · no real SMS sent</p>
+        </div>
+      </section>
+      <aside class="panel morning-rules">
+        <p class="eyebrow">Kestrel check</p>
+        <h2>${ready.length} visit${ready.length === 1 ? "" : "s"} ready for Gus</h2>
+        <ul class="rule-list">
+          <li><span>✓</span>Only visits with 24 hours’ written notice appear in his text.</li>
+          <li><span>✓</span>The list is ordered by visit time.</li>
+          <li><span>✓</span>Gus does not enter updates or open an email inbox.</li>
+        </ul>
+        ${
+          held.length
+            ? `<div class="held-notice"><strong>${held.length} repair${held.length === 1 ? " is" : "s are"} held back</strong><p>Kofi must record valid written notice before ${held.length === 1 ? "it is" : "they are"} released to Gus.</p></div>`
+            : `<div class="ready-notice"><strong>All scheduled visits passed the notice check</strong></div>`
+        }
+      </aside>
+    </div>
+  `;
+}
+
+function gusTextLine(job, isNext) {
+  return `
+    <div class="gus-text-line ${isNext ? "next" : ""}">
+      <span>${escapeHtml(job.visitTime || "09:00")}</span>
+      <div>
+        <strong>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)}</strong>
+        <p>${escapeHtml(job.what)}</p>
+      </div>
+      ${isNext ? `<em>Next</em>` : ""}
     </div>
   `;
 }
@@ -1382,7 +1525,7 @@ function ownerDecision(jobId) {
     <form id="owner-decision-form" data-id="${escapeHtml(job.id)}">
       <div class="form-grid">
         <label class="field">Decision<select name="decision"><option value="approved">Approved</option><option value="declined">Declined</option><option value="no reply">No reply after call</option></select></label>
-        <label class="field">Date<input name="date" type="date" required value="2026-12-02" /></label>
+        <label class="field">Date<input name="date" type="date" required value="${escapeHtml(dateOnly(state.testTime))}" /></label>
         <label class="field full">Short update<textarea name="note" placeholder="Only what Kofi needs for the next action"></textarea></label>
       </div>
       <div class="modal-actions"><button class="button-quiet" type="button" data-action="close-modal">Cancel</button><button class="button" type="submit">Save on this job</button></div>
@@ -1391,7 +1534,7 @@ function ownerDecision(jobId) {
 }
 
 async function addRequest(values, channelOverride = "") {
-  const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+  const now = (state.testTime || datetimeLocalValue(new Date())).replace("T", " ");
   const job = normalizeJob({
     req: "",
     reported: now,
@@ -1738,6 +1881,21 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("change", (event) => {
   if (event.target.closest("form")) state.formDirty = true;
+  if (event.target.id === "test-time") {
+    const testMoment = parseDate(event.target.value);
+    if (!testMoment) return;
+    const visit = addHours(testMoment, 25);
+    state.testTime = datetimeLocalValue(testMoment);
+    state.scheduleDraft = {
+      ...state.scheduleDraft,
+      date: dateInputValue(visit),
+      time: timeInputValue(visit),
+      notice: datetimeLocalValue(testMoment),
+    };
+    state.lastReply = null;
+    renderActiveView();
+    if (state.activeView === "requests") renderQueueTable();
+  }
   if (event.target.id === "queue-filter") {
     state.statusFilter = event.target.value;
     renderQueueTable();
