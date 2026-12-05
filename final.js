@@ -293,7 +293,7 @@ async function readSuppliedJobs() {
 function jobToDatabaseRow(job) {
   return {
     id: job.id ? String(job.id) : null,
-    reported: job.reported || new Date().toISOString(),
+    reported: toStoredTimestamp(job.reported) || new Date().toISOString(),
     channel: job.channel || "not recorded",
     building: job.building || "Not recorded",
     unit: String(job.unit || "Not recorded"),
@@ -307,7 +307,7 @@ function jobToDatabaseRow(job) {
     landlord_ok: job.landlordOk || "",
     visits: job.visits || "",
     next_visit: job.nextVisit ? dateOnly(job.nextVisit) : null,
-    notice_sent: job.noticeSent || null,
+    notice_sent: job.noticeSent ? toStoredTimestamp(job.noticeSent) : null,
     done: job.done ? dateOnly(job.done) : null,
     notes: job.notes || "",
     pets: job.pets || "",
@@ -485,6 +485,23 @@ function datetimeLocalValue(value) {
   const date = value instanceof Date ? value : parseDate(value);
   if (!date) return "";
   return `${dateInputValue(date)}T${timeInputValue(date)}`;
+}
+
+function toStoredTimestamp(value) {
+  const date = value instanceof Date ? value : parseDate(value);
+  if (!date) return null;
+  return date.toISOString();
+}
+
+function tenantVisitStatus(job) {
+  const status = normalizeText(effectiveRecord(job).tenantStatus || job.tenantStatus || "");
+  if (status === "confirmed") return { label: "Tenant confirmed", tone: "green" };
+  if (status === "pending confirmation" || status === "pending") {
+    return { label: "Awaiting tenant confirmation", tone: "amber" };
+  }
+  if (status === "reschedule") return { label: "Tenant asked to reschedule", tone: "blue" };
+  if (status === "completed") return { label: "Visit completed", tone: "green" };
+  return null;
 }
 
 function dateOnly(value) {
@@ -856,7 +873,13 @@ function nextActionFor(job) {
   }
   if (stage.key === "declined") return "Owner declined this repair; do not order parts or schedule this plan";
   if (stage.key === "notice") return "Record 24 hours’ written notice before Gus attends";
-  if (stage.key === "scheduled") return `Visit ${displayDate(schedule.date)}${schedule.time ? ` at ${schedule.time}` : ""}`;
+  if (stage.key === "scheduled") {
+    const visitCopy = `Visit ${displayDate(schedule.date)}${schedule.time ? ` at ${schedule.time}` : ""}`;
+    const tenantStatus = tenantVisitStatus(job);
+    if (tenantStatus?.label === "Tenant confirmed") return `${visitCopy} · tenant confirmed`;
+    if (tenantStatus?.label === "Awaiting tenant confirmation") return `${visitCopy} · awaiting tenant confirmation`;
+    return visitCopy;
+  }
   if (stage.key === "reschedule") return "Kofi chooses the next visit time";
   if (!hasRecordedResponse(job)) {
     const due = responseDue(job);
@@ -1253,6 +1276,7 @@ function renderQueueTable() {
 
 function renderQueueRow(job) {
   const stage = stageFor(job);
+  const visitStatus = tenantVisitStatus(job);
   const age = daysBetween(job.reported, asOfDate());
   const ageLabel = age === null ? "Not available" : `${age} ${age === 1 ? "day" : "days"}`;
   const action = !state.canEdit
@@ -1268,7 +1292,9 @@ function renderQueueRow(job) {
     <tr>
       <td class="queue-id" data-label="Job"><strong>#${escapeHtml(displayJobId(job.id))}</strong></td>
       <td class="job-cell" data-label="Tenant and issue"><strong>${escapeHtml(job.tenant)}</strong><span>${escapeHtml(job.building)} · Unit ${escapeHtml(job.unit)} · ${escapeHtml(job.what)}</span></td>
-      <td class="stage-cell" data-label="Stage"><span class="badge ${stage.tone}">${stage.label}</span></td>
+      <td class="stage-cell" data-label="Stage"><span class="badge ${stage.tone}">${stage.label}</span>${
+        visitStatus ? `<span class="badge ${visitStatus.tone}" style="margin-left:6px">${escapeHtml(visitStatus.label)}</span>` : ""
+      }</td>
       <td class="age-cell" data-label="Age"><strong>${ageLabel}</strong><span>since reported</span></td>
       <td class="next-cell" data-label="Next action">${escapeHtml(nextActionFor(job))}</td>
       <td class="queue-action"><div class="row-actions"><button class="small-button" type="button" data-action="${action}" data-id="${escapeHtml(job.id)}">${state.canEdit && ["duplicate", "review"].includes(stage.key) ? "Review" : "Open"}</button></div></td>
@@ -1357,7 +1383,7 @@ function renderTenantVisitActions() {
         state.lastReply === "confirm" ? "Visit confirmed" : state.lastReply === "cancel" ? "Cancellation recorded" : "Change requested"
       }</strong><p>${
         state.lastReply === "confirm"
-          ? "Kofi can see the confirmation on this repair."
+          ? "Kofi can see “Tenant confirmed” on this repair in the queue and repair details."
           : `Kofi will rebook the existing repair.${gusAlertPreparedAsOf(resultJob) ? " Gus’s exception alert was prepared because his morning list had already been sent." : " No extra Gus text was needed before the morning list."}`
       }</p></div>`
     : "";
@@ -1639,7 +1665,7 @@ function renderReplyResult(reply) {
   const alerted = gusAlertPreparedAsOf(job);
   const copy =
     reply === "confirm"
-      ? ["Tenant confirmed", "Kofi can see that access is expected. Written notice remains a separate check."]
+      ? ["Tenant confirmed", "Kofi can see “Tenant confirmed” on this repair. Written notice remains a separate check."]
       : alerted
         ? [
             reply === "cancel" ? "Cancellation exception created" : "Change exception created",
@@ -1786,6 +1812,7 @@ function openJob(jobId) {
   const stage = stageFor(job);
   const schedule = effectiveSchedule(job);
   const record = effectiveRecord(job);
+  const visitStatus = tenantVisitStatus(job);
   openModal(`
     <p class="eyebrow">Repair #${escapeHtml(displayJobId(job.id))}</p>
     <h2 id="modal-title">${escapeHtml(job.tenant)} · ${escapeHtml(job.what)}</h2>
@@ -1799,6 +1826,7 @@ function openJob(jobId) {
       <div><span>Pets</span><strong>${escapeHtml(job.pets || "Not recorded")}</strong></div>
       <div><span>Entry permission</span><strong>${escapeHtml(job.accessPermission || "Not recorded")}</strong></div>
       <div><span>Next visit</span><strong>${schedule.date ? `${escapeHtml(displayDate(schedule.date))} · ${escapeHtml(schedule.time || "09:00")}` : "Not scheduled"}</strong></div>
+      <div><span>Tenant reply</span><strong>${visitStatus ? escapeHtml(visitStatus.label) : "Not recorded"}</strong></div>
       <div><span>Last result</span><strong>${escapeHtml(record.visits || "No visit result recorded")}</strong></div>
     </div>
     <div class="info-note"><span>→</span><p><strong>Next action:</strong> ${escapeHtml(nextActionFor(job))}</p></div>
@@ -1990,7 +2018,7 @@ function ownerDecision(jobId) {
 }
 
 async function addRequest(values, channelOverride = "") {
-  const now = (state.testTime || datetimeLocalValue(new Date())).replace("T", " ");
+  const now = toStoredTimestamp(state.testTime || new Date());
   const emergencyReason = kestrelEmergencyReason({ type: values.type, what: values.what });
   const requestedPriority = values.priority || "";
   const priority = emergencyReason ? "emergency" : requestedPriority === "emergency" ? "" : requestedPriority;
@@ -2084,6 +2112,11 @@ async function scheduleSelectedJob() {
     showToast("Schedule not released", "Record at least 24 hours between written notice and the visit.");
     return;
   }
+  const prior = effectiveSchedule(job);
+  const sameVisit =
+    dateOnly(prior.date) === state.scheduleDraft.date &&
+    String(prior.time || "") === String(state.scheduleDraft.time || "");
+  const keepConfirmation = sameVisit && normalizeText(effectiveRecord(job).tenantStatus) === "confirmed";
   const updated = {
     ...job,
     ...effectiveRecord(job),
@@ -2091,11 +2124,16 @@ async function scheduleSelectedJob() {
     nextVisit: state.scheduleDraft.date,
     noticeSent: state.scheduleDraft.notice,
     visitTime: state.scheduleDraft.time,
-    tenantStatus: "pending confirmation",
+    tenantStatus: keepConfirmation ? "confirmed" : "pending confirmation",
   };
   await saveWorkspace([updated]);
   renderActiveView();
-  showToast("Schedule saved once", "Tenant and Gus message previews were prepared. No real SMS was sent.");
+  showToast(
+    "Schedule saved once",
+    keepConfirmation
+      ? "Tenant confirmation kept for the same visit. Message previews were prepared. No real SMS was sent."
+      : "Tenant and Gus message previews were prepared. No real SMS was sent.",
+  );
 }
 
 async function handleTenantReply(reply) {
@@ -2143,7 +2181,7 @@ async function handleTenantReply(reply) {
   showToast(
     reply === "confirm" ? "Visit confirmed" : reply === "cancel" ? "Cancellation recorded" : "Change requested",
     reply === "confirm"
-      ? "Kofi can see the tenant confirmation."
+      ? "Kofi can see “Tenant confirmed” on the repair queue and repair details."
       : gusAlertPreparedAsOf(updated)
         ? "Kofi will rebook it, and Gus’s post-morning exception alert was prepared."
         : "Kofi will rebook it on the existing repair before the morning list is sent.",
